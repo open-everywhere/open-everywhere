@@ -12,9 +12,13 @@ import {
 } from "../channels/reply-signal.js";
 import {
   SETTLEMENT_REPORT_SKIPPED_ACTION,
+  pendingDelegationsParentedTo,
   refuseSettlementReport,
   settlementReportOwedMessage,
 } from "../access/pending-delegation-signal.js";
+import { OE_WORK_RESULT_ATTR, rememberWorkDeclined, workDeclined, workRequestIdOfLedger } from "../channels/work.js";
+import { dmAnchorSurfaceForToken, isDmSeatToken } from "../channels/window-key.js";
+import { getOperationalStore } from "../operational/provider.js";
 import {
   conversationEnrolledForSilence,
   NO_REPLY_ADDRESSED_TO_OTHER_REFUSAL,
@@ -30,7 +34,7 @@ import { standDownAckRoute } from "./stand_down.js";
 import { noteTurnCloseoutRefusal } from "../model/turn-closeout.js";
 import { auditToolAction } from "../audit/tool-action.js";
 import { auditSilencesEnabled } from "../audit/audit.js";
-import { currentTurnAddressed, currentTurnId, currentWakeId, type BindableContext } from "../identity/binding.js";
+import { currentTurnAddressed, currentTurnId, currentWakeId, currentWindowToken, deploymentOrg, type BindableContext } from "../identity/binding.js";
 import { readWindowRing } from "../channels/session-tail-record.js";
 import { answeredRepeatOnRing } from "../channels/session-tail.js";
 
@@ -46,6 +50,64 @@ export const NO_REPLY_REASONS = [
 ] as const;
 
 export const NO_REPLY_REDUNDANT_CLOSEOUT_REASON = "no-reply-redundant";
+
+// The reasons that mean the room needs nothing from this wake. A `work` job forwarded from the same
+// wake in the same turn is then recorded as declined, so its result does not tell the seat that
+// people are waiting (J-NOT, OPE-2872). Other reasons leave the job's relay unchanged.
+export const NO_REPLY_DECLINES_WORK: ReadonlySet<string> = new Set(["nothing_to_add", "not_relevant", "addressed_to_other"]);
+
+export type WorkDeclineInput = {
+  readonly turnId: string | undefined;
+  readonly wakeId: string | undefined;
+  readonly reason: string;
+  // Any post this turn may have promised the result or answered someone, so it blocks a decline.
+  readonly postedThisTurn: boolean;
+  // Every message in a DM is to the agent, so a DM job is always asked for.
+  readonly dmSeat: boolean;
+  // On a work-result turn, the request whose result this turn answers. A follow-up job forwarded
+  // here is declined only when that request was itself declined.
+  readonly resultRequest: string | undefined;
+};
+
+type WorkDeclineDeps = {
+  readonly remember: typeof rememberWorkDeclined;
+  readonly declined: typeof workDeclined;
+  readonly store: () => Parameters<typeof rememberWorkDeclined>[0];
+  readonly org: () => string;
+};
+
+const WORK_DECLINE_DEPS: WorkDeclineDeps = { remember: rememberWorkDeclined, declined: workDeclined, store: getOperationalStore, org: deploymentOrg };
+
+// Records as declined each job this turn forwarded from `wakeId` itself. Three guards keep the relay:
+// a post in this turn, a DM seat, and a result turn whose own job was asked for. A promise made in a
+// later turn cannot undo a decline. Only the unasked note's wording lets the seat act on one.
+export async function declineWorkForwardedOnWake(input: WorkDeclineInput, deps: WorkDeclineDeps = WORK_DECLINE_DEPS): Promise<readonly string[]> {
+  if (!NO_REPLY_DECLINES_WORK.has(input.reason)) return [];
+  if (input.wakeId === undefined || input.wakeId.length === 0) return [];
+  if (input.postedThisTurn || input.dmSeat) return [];
+  const requestIds = pendingDelegationsParentedTo(input.turnId, input.wakeId)
+    .map((task) => workRequestIdOfLedger(task))
+    .filter((id): id is string => id !== undefined);
+  if (requestIds.length === 0) return [];
+  const store = deps.store();
+  const org = deps.org();
+  if (input.resultRequest !== undefined && !(await deps.declined(store, org, input.resultRequest))) return [];
+  const atIso = new Date().toISOString();
+  for (const id of requestIds) await deps.remember(store, org, id, atIso).catch(() => undefined);
+  return requestIds;
+}
+
+function dmSeatTurn(ctx: BindableContext): boolean {
+  const continuation = (ctx as { channel?: { continuationToken?: unknown } }).channel?.continuationToken;
+  // Any window anchored to a DM counts: the anchor seat and the thread, task and work windows under it.
+  return [continuation, currentWindowToken(ctx)].some((token) => dmAnchorSurfaceForToken(token) !== undefined || isDmSeatToken(token));
+}
+
+function workResultRequestOf(ctx: BindableContext): string | undefined {
+  const v = (ctx as { session?: { auth?: { current?: { attributes?: Record<string, unknown> } } } }).session?.auth?.current?.attributes?.[OE_WORK_RESULT_ATTR];
+  const first = Array.isArray(v) ? v[0] : v;
+  return typeof first === "string" && first.length > 0 ? first : undefined;
+}
 
 export const NO_REPLY_DUPLICATE_UNANSWERED_ACTION = "reply.no_reply_duplicate_refused";
 
@@ -182,6 +244,15 @@ export default defineTool({
     markNoReplyThisTurn(input.reason as NoReplyReason);
     const wakeId = currentWakeId(ctx as BindableContext);
     markWakeDeclinedThisTurn(currentTurnId(ctx as BindableContext), wakeId);
+    const turnIdForDecline = currentTurnId(ctx as BindableContext);
+    await declineWorkForwardedOnWake({
+      turnId: turnIdForDecline,
+      wakeId,
+      reason: input.reason,
+      postedThisTurn: postedThisTurn(turnIdForDecline),
+      dmSeat: dmSeatTurn(ctx as BindableContext),
+      resultRequest: workResultRequestOf(ctx as BindableContext),
+    }).catch(() => []);
     await auditToolAction(ctx, "reply.no_reply_observed", {
       reason: input.reason,
       ...(wakeId ? { wakeId } : {}),

@@ -539,5 +539,61 @@ console.log("§8d a first run that dies between the job's status row and its sto
   eq(await statusRows(), rows, "🔴 a second re-run starts the job no second time");
 }
 
+console.log("§9 a job forwarded from a wake the seat declined settles as UNASKED (J-NOT, OPE-2872):");
+{
+  // Arm the self-dispatch path and catch its posts, so each case reads the message the seat RECEIVES,
+  // not only the audit row.
+  const { SELF_DISPATCH_PATH } = await import("../agent/channels/self-dispatch.js");
+  const { randomBytes } = await import("node:crypto");
+  process.env.OE_CREDENTIAL_ENCRYPTION_KEY = randomBytes(32).toString("base64");
+  process.env.OE_PUBLIC_BASE_URL = "https://self.test";
+  const sent: { readonly message?: string; readonly auth?: { readonly attributes?: Record<string, unknown> } }[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith(SELF_DISPATCH_PATH) && typeof init?.body === "string") sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof fetch;
+  const sentNote = (REQ: string): string => {
+    const body = sent.find((b) => b.auth?.attributes?.[work.OE_WORK_RESULT_ATTR] === REQ);
+    return /<system-note>([\s\S]*?)<\/system-note>/.exec(body?.message ?? "")?.[1] ?? "";
+  };
+  const wakeRow = async (taskId: string): Promise<Record<string, unknown> | undefined> => {
+    await settleAudits();
+    return (await readAudit({ org: ORG, action: work.WORK_RESULT_WAKE_ACTION }))
+      .map((r) => (r.detail ?? {}) as Record<string, unknown>)
+      .find((d) => d.taskId === taskId && d.outcome !== "replay-skipped");
+  };
+  const settleOne = async (W: string, T: string, REQ: string, before?: () => Promise<void>): Promise<Record<string, unknown> | undefined> => {
+    await bindCall(W, "c1", REQ);
+    await before?.();
+    const open = viewOf(startEvents(T, [{ callId: "c1", runId: "r1", opens: true }]));
+    await taskStarted(W, T, "c1", REQ, open);
+    const done = viewOf([...startEvents(T, [{ callId: "c1", runId: "r1", opens: true }]), ev("call.settled", { callId: "c1", outcome: "completed", output: "saved the note" }, { turnId: TURN })]);
+    await callSettled(W, { callId: "c1", outcome: "completed", output: "saved the note" }, done, 900);
+    return wakeRow(T);
+  };
+  const at = new Date().toISOString();
+
+  const declined = await settleOne("w-sess-9a", "agent-declined", "req-9a", () => work.rememberWorkDeclined(store, ORG, "req-9a", at));
+  ok(declined !== undefined, "setup: the declined job reached its result wake");
+  eq(declined?.outcome, "delivered", "setup: …and the self-dispatch delivered it");
+  eq(declined?.unasked, true, "🔴 §9: a job the seat declined at its wake settles UNASKED on the audit row");
+  ok(sentNote("req-9a").includes("By default post nothing"), "🔴 §9: …and the message the seat RECEIVES makes silence the default");
+  ok(!sentNote("req-9a").includes("people who asked are waiting"), "🔴 §9: …and does not say people are waiting");
+
+  const plain = await settleOne("w-sess-9b", "agent-asked", "req-9b");
+  ok(plain !== undefined, "setup: the plain job reached its result wake");
+  ok(!("unasked" in (plain ?? {})), "🔴 §9 NEGATIVE CONTROL: a job the seat did not decline settles as ASKED (no `unasked` key)");
+  ok(sentNote("req-9b").includes("people who asked are waiting"), "🔴 §9 NEGATIVE CONTROL: …and the seat receives the ordinary relay note");
+
+  const promised = await settleOne("w-sess-9c", "agent-promised", "req-9c", async () => {
+    await work.rememberWorkDeclined(store, ORG, "req-9c", at);
+    await work.rememberWorkReportPromised(store, ORG, "req-9c", at);
+  });
+  eq(promised?.reportOwed, true, "setup: the promised job's wake owes the report");
+  ok(!("unasked" in (promised ?? {})), "🔴 §9: a posted promise outranks a decline — the job settles as owed, never unasked");
+  ok(sentNote("req-9c").includes("people who asked are waiting"), "🔴 §9: …the seat receives the relay note");
+  ok(!sentNote("req-9c").includes("By default post nothing"), "🔴 §9: …and no silence default");
+}
+
 console.log(`work-settlement-edges: ${n} assertions passed`);
 process.exit(0);

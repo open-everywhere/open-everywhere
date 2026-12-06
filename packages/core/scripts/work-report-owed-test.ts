@@ -196,4 +196,94 @@ console.log("§6 the reply.post row carries the post's done intent:");
   ok(byId("c-2361-unknown") !== undefined && !("done" in (byId("c-2361-unknown") ?? {})), "§6: a post with no intent writes no `done` key — unknown, never a guess");
 }
 
+console.log("§7 `no_reply` on the wake that forwarded a job records the job as declined (J-NOT, OPE-2872):");
+{
+  const at = new Date().toISOString();
+  eq(await work.workDeclined(store, ORG, "req-2872-store"), false, "§7: no decline before the seat's silence");
+  await work.rememberWorkDeclined(store, ORG, "req-2872-store", at);
+  eq(await work.workDeclined(store, ORG, "req-2872-store"), true, "🔴 §7: the decline is readable from the store, from any session");
+  eq(await work.workDeclined(store, ORG, "req-2872-other"), false, "§7 NEGATIVE CONTROL: another job reads no decline");
+  await work.rememberWorkDeclined(store, ORG, "", at);
+  eq(await work.workDeclined(store, ORG, ""), false, "§7: an empty request id writes nothing");
+
+  const { notePendingDelegation } = await import("../agent/access/pending-delegation-signal.js");
+  const { markRepliedThisTurn } = await import("../agent/channels/reply-signal.js");
+  const { formatDmSeatToken, formatWindowToken, dmWindowKey, dmAnchorDomain, threadSeatWindowId } = await import("../agent/channels/window-key.js");
+  type SeatTurn = {
+    readonly reason?: string;
+    readonly forwardTurn?: string;
+    readonly forwardWake?: string;
+    readonly posted?: true;
+    readonly windowToken?: string;
+    readonly continuationToken?: string;
+    readonly resultRequest?: string;
+  };
+  const seatTurn = (sessionId: string, turnId: string, REQ: string, o: SeatTurn = {}) =>
+    inSession(async () => {
+      notePendingDelegation(o.forwardTurn ?? turnId, work.workLedgerId(REQ), o.forwardWake ?? DISPATCH_WAKE);
+      if (o.posted === true) markRepliedThisTurn(turnId);
+      const ctx = resultCtx(sessionId, turnId, {
+        oe_wake_id: DISPATCH_WAKE,
+        ...(o.windowToken !== undefined ? { oe_window_token: o.windowToken } : {}),
+        ...(o.resultRequest !== undefined ? { [work.OE_WORK_RESULT_ATTR]: o.resultRequest } : {}),
+      });
+      if (o.continuationToken !== undefined) ctx.channel.continuationToken = `unified:${o.continuationToken}`;
+      return noReply.execute({ reason: o.reason ?? "nothing_to_add" }, ctx).then(
+        (r) => r.acknowledged === true,
+        () => false,
+      );
+    });
+
+  ok(await seatTurn("sess-2872-a", "turn-2872-a", "req-2872-quiet"), "§7: the seat's `no_reply` is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-quiet"), true, "🔴 §7: `nothing_to_add` on the forwarding wake records the job as declined");
+  ok(await seatTurn("sess-2872-b", "turn-2872-b", "req-2872-irrelevant", { reason: "not_relevant" }), "§7: …`not_relevant` is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-irrelevant"), true, "§7: …and declines the job too");
+  ok(await seatTurn("sess-2872-b2", "turn-2872-b2", "req-2872-other-person", { reason: "addressed_to_other" }), "§7: …`addressed_to_other` is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-other-person"), true, "§7: …and declines the job too");
+  ok(await seatTurn("sess-2872-c", "turn-2872-c", "req-2872-waiting", { reason: "awaiting_context" }), "§7: …`awaiting_context` is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-waiting"), false, "🔴 §7 NEGATIVE CONTROL: `awaiting_context` declines nothing — the seat means to speak later");
+  ok(await seatTurn("sess-2872-d", "turn-2872-d", "req-2872-old", { forwardTurn: "turn-2872-earlier" }), "§7: …a silence in a LATER turn is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-old"), false, "🔴 §7 NEGATIVE CONTROL: silence in a later turn does not decline a job an earlier turn forwarded");
+
+  ok(await seatTurn("sess-2872-e", "turn-2872-e", "req-2872-other-wake", { forwardWake: "wake-2872-asked" }), "§7: …a silence on ANOTHER wake of the turn is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-other-wake"), false, "🔴 §7: a job another wake of the turn asked for is never declined — only the silent wake's own jobs");
+  ok(await seatTurn("sess-2872-f", "turn-2872-f", "req-2872-posted", { posted: true }), "§7: …a silence after a post in the same turn is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-posted"), false, "🔴 §7: a turn that posted may have promised the result, so it declines nothing");
+  ok(await seatTurn("sess-2872-g", "turn-2872-g", "req-2872-dm", { windowToken: formatDmSeatToken("D2872", 1) }), "§7: …a silence in a DM seat is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-dm"), false, "🔴 §7: every DM message is to the agent, so a DM seat declines nothing (window token)");
+  const dmAnchor = formatWindowToken(dmWindowKey("slack/T2872/D2872", 1));
+  ok(await seatTurn("sess-2872-g2", "turn-2872-g2", "req-2872-dm-anchor", { continuationToken: dmAnchor }), "§7: …a silence in a DM anchor seat is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-dm-anchor"), false, "🔴 §7: …and a DM anchor seat declines nothing either (continuation token)");
+  const dmThread = formatWindowToken({ domain: dmAnchorDomain("slack/T2872/D2872"), windowId: threadSeatWindowId("slack_T2872_D2872", "2872.1"), generation: 1 });
+  ok(await seatTurn("sess-2872-g3", "turn-2872-g3", "req-2872-dm-thread", { continuationToken: dmThread }), "§7: …a silence in a thread seat inside a DM is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-dm-thread"), false, "🔴 §7: …and a thread seat inside a DM declines nothing either");
+  ok(await seatTurn("sess-2872-h", "turn-2872-h", "req-2872-follow-asked", { resultRequest: "req-2872-parent-asked" }), "§7: …a silence on a result turn is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-follow-asked"), false, "🔴 §7: a follow-up forwarded on the result turn of an ASKED job is never declined");
+  await work.rememberWorkDeclined(store, ORG, "req-2872-parent-quiet", at);
+  ok(await seatTurn("sess-2872-i", "turn-2872-i", "req-2872-follow-quiet", { resultRequest: "req-2872-parent-quiet" }), "§7: …and on the result turn of an UNASKED job");
+  eq(await work.workDeclined(store, ORG, "req-2872-follow-quiet"), true, "§7 CONTROL: …a follow-up of a job that was itself declined is declined too");
+
+  const base = {
+    wakeId: RESULT_WAKE,
+    origin: { platform: "slack", channelId: "C_ROOM", threadTs: "100.1" } as const,
+    requestId: "req-2872-render",
+    taskId: "agent-2872r",
+    status: "completed" as const,
+    text: "Saved the note.",
+    nowIso: "2026-03-22T13:17:00.000Z",
+    dispatchWakeId: DISPATCH_WAKE,
+  };
+  const noteOf = (wake: string): string => /<system-note>([\s\S]*?)<\/system-note>/.exec(wake)?.[1] ?? "";
+  const unasked = noteOf(work.renderWorkResultWake({ ...base, unasked: true }));
+  ok(!unasked.includes("people who asked are waiting"), "🔴 §7: the unasked note does not say people are waiting");
+  ok(unasked.includes("By default post nothing") && unasked.includes("`no_reply` (reason `nothing_to_add`)"), "🔴 §7: …it makes silence the default");
+  ok(unasked.includes("someone asked for this job"), "§7: …and still lets the seat post when someone asked");
+  ok(unasked.includes("told the room since then that you would post its result"), "§7: …or when it promised the result in a later turn");
+  ok(unasked.includes("In the turn that forwarded it"), "§7: …and claims silence only for the forwarding turn");
+  eq(/^[ \t]*for wake (\S+)[ \t]*$/m.exec(unasked)?.[1], DISPATCH_WAKE, "§7: …with the forwarding wake's address on its own line");
+  const asked = noteOf(work.renderWorkResultWake(base));
+  ok(asked.includes("people who asked are waiting"), "🔴 §7 NEGATIVE CONTROL: the ordinary note still says people are waiting");
+  ok(!asked.includes("By default post nothing"), "§7: …and does not default to silence");
+}
+
 console.log(`\n✓ work-report-owed: ${n} assertions`);

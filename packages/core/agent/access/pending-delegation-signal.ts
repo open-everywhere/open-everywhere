@@ -163,6 +163,22 @@ export function pendingDelegationsOwing(turnId: string | undefined, wakeId: stri
   return [];
 }
 
+// The jobs this turn forwarded that name `wakeId` as their parent, and only those. No fallback to
+// every pending job: a caller that SILENCES a job's result (`no_reply`'s decline, OPE-2872) must
+// never reach a job that another wake asked for.
+export function pendingDelegationsParentedTo(turnId: string | undefined, wakeId: string): readonly string[] {
+  if (turnId === undefined || turnId.length === 0) return [];
+  if (wakeId.length === 0) return [];
+  let state: PendingDelegationState;
+  try {
+    state = readState(slot.get());
+  } catch {
+    return [];
+  }
+  if (state.turn !== turnId) return [];
+  return (state.pending ?? []).filter((t) => t.parentWakeId === wakeId).map((t) => t.taskId);
+}
+
 const MAX_PROMISED = 32;
 
 export function notePromisedReport(taskId: string): void {

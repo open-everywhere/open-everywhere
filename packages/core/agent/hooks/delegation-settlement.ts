@@ -2,7 +2,7 @@ import { defineHook, type HookContext } from "eve/hooks";
 import { outboundKey, postOnce } from "../operational/post-once.js";
 import { call, calls, task, type SessionView } from "eve/events";
 import { dispatchWorkResult } from "../channels/unified.js";
-import { OE_WORK_REQUEST_ATTR, OE_WORK_RESULT_ATTR, WORK_RESULT_DEDUPE_TTL_MS, OE_WORK_RESULT_OWED_ATTR, OE_WORK_RESULT_QUIET_ATTR, OE_WORK_RESULT_READS_ATTR, WORK_RESULT_WAKE_ACTION, postWorkResultOnce, readWorkBrief, spendWorkReportPromise, workReportPromised, readWorkCall, readWorkRequest, rememberWorkCall, workLedgerId, readWorkTaskRequest, rememberWorkResult, rememberWorkTask, workResultCarryOf, renderWorkResultWake, workResultText, workTokenForSeat, workCancelRedeemed, type WorkRequestRow } from "../channels/work.js";
+import { OE_WORK_REQUEST_ATTR, OE_WORK_RESULT_ATTR, WORK_RESULT_DEDUPE_TTL_MS, OE_WORK_RESULT_OWED_ATTR, OE_WORK_RESULT_QUIET_ATTR, OE_WORK_RESULT_READS_ATTR, WORK_RESULT_WAKE_ACTION, postWorkResultOnce, readWorkBrief, spendWorkReportPromise, workReportPromised, workDeclined, readWorkCall, readWorkRequest, rememberWorkCall, workLedgerId, readWorkTaskRequest, rememberWorkResult, rememberWorkTask, workResultCarryOf, renderWorkResultWake, workResultText, workTokenForSeat, workCancelRedeemed, type WorkRequestRow } from "../channels/work.js";
 import { fireFoldOutcome, foldWorkFire } from "../routines/fire-work-fold.js";
 import { answerA2aInboundTask } from "../a2a/inbound/answer.js";
 import { noteWorkJobSettled, noteWorkJobStarted, readAnchoredWorkJobs, readWorkJobStatus, settledWorkJobStateFor } from "./work-status.js";
@@ -983,6 +983,7 @@ async function wakeSeatWithWorkResult(settled: TaskSettled, requestId: string | 
   let a2aWrite: "written" | "gone" | "error" | undefined;
   let delivered = false;
   let reportOwed = false;
+  let unasked = false;
   const ran = await postWorkResultOnce({
     org,
     taskId: settled.taskId,
@@ -1016,6 +1017,7 @@ async function wakeSeatWithWorkResult(settled: TaskSettled, requestId: string | 
         await noteJobSettledWait({ requestId, taskId: settled.taskId, waits });
       }
       reportOwed = row.fire === undefined && !quietSignIn && (await workReportPromised(store, org, requestId));
+      unasked = row.fire === undefined && stop === undefined && signIn === undefined && !reportOwed && (await workDeclined(store, org, requestId));
       const resultText = stop === undefined ? workResultText(output, settled.errorText) : "[the host stopped the worker before it ran, so it reported nothing]";
       delivered = await dispatchWorkResult({
         seatToken,
@@ -1033,6 +1035,7 @@ async function wakeSeatWithWorkResult(settled: TaskSettled, requestId: string | 
           ...(row.fire !== undefined ? { fire: true as const } : {}),
           ...(seatRotated ? { rotated: { forwardedAtIso: row.atIso, ...(rotatedBrief !== undefined ? { brief: rotatedBrief } : {}) } } : {}),
           ...(signIn !== undefined && row.fire === undefined ? { signIn: { connector: signIn.connector, sameConversation: signIn.sameConversation } } : {}),
+          ...(unasked ? { unasked: true as const } : {}),
         }),
         origin: row.origin,
         surfaceKey: row.surfaceKey,
@@ -1075,7 +1078,7 @@ async function wakeSeatWithWorkResult(settled: TaskSettled, requestId: string | 
         ? { outcome: a2aWrite === "written" ? "a2a-answered" : a2aWrite === "gone" ? "a2a-task-gone" : "a2a-answer-failed", fire: true }
         : silentFire
         ? { outcome: "silent-fire", fire: true }
-        : { outcome: delivered ? "delivered" : "failed", wakeId, reportOwed, seatRotated, ...(row.fire !== undefined ? { fire: true } : {}), ...(stop !== undefined ? { stoppedBy: "egress-own-account", connector: stop.connector } : {}), ...(signIn !== undefined ? { signIn: quietSignIn ? "quiet" : "said", connector: signIn.connector } : {}) },
+        : { outcome: delivered ? "delivered" : "failed", wakeId, reportOwed, seatRotated, ...(unasked ? { unasked: true } : {}), ...(row.fire !== undefined ? { fire: true } : {}), ...(stop !== undefined ? { stoppedBy: "egress-own-account", connector: stop.connector } : {}), ...(signIn !== undefined ? { signIn: quietSignIn ? "quiet" : "said", connector: signIn.connector } : {}) },
   );
 }
 
