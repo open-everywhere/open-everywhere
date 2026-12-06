@@ -2,6 +2,7 @@ import { processRegistrySlot } from "../lib/process-registry.js";
 import { getSettings } from "../settings/settings.js";
 import { egressHostsOverlap, normaliseEgressHost, type HttpMethod } from "./bundle.js";
 import { GIT_BROKER_HOSTS, RESERVED_BROKER_HOST_REASON } from "./reserved-hosts.js";
+import { sandboxOnVercel } from "../sandbox/backend-select.js";
 
 const HTTP_METHODS: ReadonlySet<string> = new Set<HttpMethod>(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 
@@ -104,6 +105,15 @@ export function browserHostDeclarations(): readonly BrowserHostDeclaration[] {
 export function browserEgressHosts(): readonly BrowserHostDeclaration[] {
   if (!getSettings().browser.enabled) return [];
   return browserHostDeclarations().filter((r) => !isLoopbackBrowseHost(r.host));
+}
+
+// The declared loopback hosts: servers a worker starts in its own sandbox. They never cross the
+// egress firewall, so browserEgressHosts leaves them out. The claim holds only on the Vercel
+// Sandbox, where the browser runs in the worker's own sandbox. On the box route the browser runs in
+// its own container, whose localhost reaches nothing, and on a plane refusal no browser mounts.
+export function browserLoopbackHosts(): readonly BrowserHostDeclaration[] {
+  if (!getSettings().browser.enabled || !sandboxOnVercel()) return [];
+  return browserHostDeclarations().filter((r) => isLoopbackBrowseHost(r.host));
 }
 
 export function browserEvaluateHosts(): ReadonlySet<string> {

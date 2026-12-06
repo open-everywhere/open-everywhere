@@ -1,13 +1,16 @@
 import { workGrantedConnectors } from "./work-grant.js";
 import type { CredentialBoundDomain } from "./domain-credentials.js";
 import type { EffectiveAccess } from "./resolver.js";
-import { browserEgressHosts, type BrowserHostDeclaration } from "./browser-hosts.js";
+import { browserEgressHosts, browserLoopbackHosts, type BrowserHostDeclaration } from "./browser-hosts.js";
+import { browserPlaneRefusal } from "./browser-toolkit.js";
 
 // The declared browser hosts that compileNetworkPolicy (access/egress.ts) opens on this scope's
 // firewall. A host the scope already reaches keeps its reachable-host rule there, so it is listed
 // once, under the reachable hosts. A credentialed row opens only when the scope holds that
-// connection.
+// connection. When the browser plane is refused (browser-toolkit.ts), no browser mounts, so no
+// host is listed.
 function armedBrowserHosts(access: EffectiveAccess): readonly BrowserHostDeclaration[] {
+  if (browserPlaneRefusal() !== undefined) return [];
   const reachable = new Set(access.reachableHosts.map((h) => h.host));
   const connectionIds = new Set(access.connections.map((c) => c.id));
   return browserEgressHosts().filter(
@@ -44,6 +47,14 @@ export function assembleAccessInstructions(access: EffectiveAccess, domains: rea
         browserHosts
           .map((r) => `\`${r.host}\` (${r.methods.join(", ")}${r.credential !== undefined ? ", authenticated" : ""})`)
           .join(", "),
+    );
+  }
+  const loopbackHosts = browserLoopbackHosts();
+  if (loopbackHosts.length > 0) {
+    caps.push(
+      `- Servers a worker starts in its own sandbox, which the in-sandbox browser can open (loopback; ` +
+        `this traffic never crosses the firewall, so a worker can check a page it serves): ` +
+        loopbackHosts.map((r) => `\`${r.host}\``).join(", "),
     );
   }
   if (access.repos.length > 0) {

@@ -214,12 +214,19 @@ ok(assembleAccessInstructions(base) === null, "bare scope -> null (no scope-spec
   const browserLine = (md: string | null): string =>
     (md ?? "").split("\n").find((l) => l.startsWith("- Hosts the in-sandbox browser can open")) ?? "";
 
-  overrideSettingsForTest({ browser: { enabled: true } });
+  overrideSettingsForTest({ browser: { enabled: true }, sandbox: { useVercelSandbox: true } });
   const md = assembleAccessInstructions(access);
   const line = browserLine(md);
   ok(line.includes("`example.com` (GET, HEAD)"), "OPE-2862: an armed browser host is listed with its verbs");
   ok((md ?? "").indexOf("`example.com`") < (md ?? "").indexOf("Anything not listed is blocked"), "OPE-2862: the browser hosts precede the blocked-at-the-firewall rule");
   ok(line.includes("localhost") === false, "OPE-2862: a loopback host is not claimed on the firewall");
+  // F-ART (ship #269 board): with loopback missing, the seat read "Anything not listed is blocked"
+  // and refused to open its own localhost server. The declared loopback hosts get their own line.
+  const LOOPBACK_LEAD = "- Servers a worker starts in its own sandbox";
+  const loopbackLine = (md ?? "").split("\n").find((l) => l.startsWith(LOOPBACK_LEAD)) ?? "";
+  ok(loopbackLine.includes("`localhost`"), "F-ART: a declared loopback host is listed as a server the browser can open");
+  ok(loopbackLine.includes("example.com") === false, "F-ART: an egress host is not listed as a loopback server");
+  ok((md ?? "").indexOf(loopbackLine) < (md ?? "").indexOf("Anything not listed is blocked"), "F-ART: the loopback line precedes the blocked-at-the-firewall rule");
   ok(line.includes("app.vendor.example") === false, "OPE-2862: a credentialed row is not listed when the scope lacks its connection");
   ok(line.includes("api.github.com") === false, "OPE-2862: a host already listed as reachable is not listed twice");
   const withConn = browserLine(
@@ -229,9 +236,22 @@ ok(assembleAccessInstructions(base) === null, "bare scope -> null (no scope-spec
 
   overrideSettingsForTest({ browser: { enabled: false } });
   ok(browserLine(assembleAccessInstructions(access)) === "", "OPE-2862 negative control: browser flag OFF ⇒ no browser host line");
+  ok((assembleAccessInstructions(access) ?? "").includes(LOOPBACK_LEAD) === false, "F-ART negative control: browser flag OFF ⇒ no loopback line");
   ok(assembleAccessInstructions(base) === null, "OPE-2862 negative control: flag OFF and a bare scope still render nothing");
-  overrideSettingsForTest({ browser: { enabled: true } });
+  overrideSettingsForTest({ browser: { enabled: true }, sandbox: { useVercelSandbox: true } });
   ok(assembleAccessInstructions(base)?.includes("`example.com` (GET, HEAD)") === true, "OPE-2862: a scope with no other access still learns the browser hosts");
+
+  // Off the Vercel Sandbox. Plain docker refuses the browser plane, so no browser mounts and
+  // neither line may claim one (OPE-2864). The box route arms the browser in its own container:
+  // the egress hosts hold there, but that container's localhost reaches nothing (F-ART review).
+  overrideSettingsForTest({ browser: { enabled: true, boxImage: "" }, sandbox: { useVercelSandbox: false, selfHostBackend: "docker", boxDockerNetwork: "" }, egress: { proxyUrl: "" } });
+  const refused = assembleAccessInstructions(access) ?? "";
+  ok(browserLine(refused) === "", "OPE-2864: a refused browser plane lists no browser host");
+  ok(refused.includes(LOOPBACK_LEAD) === false, "F-ART: a refused browser plane lists no loopback server");
+  overrideSettingsForTest({ browser: { enabled: true, boxImage: "oe-browser-qa:test" }, sandbox: { useVercelSandbox: false, selfHostBackend: "docker", boxDockerNetwork: "oe-box" }, egress: { proxyUrl: "http://egress:3128" } });
+  const boxed = assembleAccessInstructions(access) ?? "";
+  ok(browserLine(boxed).includes("`example.com` (GET, HEAD)"), "OPE-2864: the box route still lists the egress browser hosts");
+  ok(boxed.includes(LOOPBACK_LEAD) === false, "F-ART: the box route lists no loopback server, because the browser's container is not the worker's sandbox");
   resetSettingsForTest();
   resetBrowserHostsForTest();
 }
