@@ -195,7 +195,8 @@ console.log("§3 the PR");
     ok(card.includes(field), `§3 the card shows ${JSON.stringify(field)} — every field that lands in the file`);
   }
   ok(writes.length === 1 && writes[0]!.path === "agent/access/mcp-servers.ts" && writes[0]!.content.includes(renderMcpServerEntry(STATIC)), "§3 it commits the entry to agent/access/mcp-servers.ts");
-  ok(args.docUrls.every((u) => body.includes(u)), "§3 the PR body names every vendor doc URL the agent used");
+  ok(args.docUrls.every((u) => body.includes(u)), "§3 the PR body names every vendor doc URL on the request");
+  ok(!/agent researched|documentation the agent used/u.test(body) && /the agent may not have (?:read|verified)/u.test(body), "§3 …and does not tell the admin the agent researched the entry: the doc URLs can be the requester's own, unread");
   ok(body.includes("Create an OAuth app in Settings → Integrations"), "§3 …the vendor-side step the agent named");
   ok(body.includes("/oauth/v1/callback") && body.includes("npx oe secret set db:acme:oauth-client-secret"), "§3 …and, for a static client, the redirect URI and the secret-store command");
   ok(body.includes("EVERY internal person who can DM the agent") && body.includes("only through a person-group that lists them"), "§3 …and says a merged entry reaches every internal person who can DM the agent, and an external one only through a group");
@@ -264,6 +265,29 @@ console.log("§4 the routing sends \"set up X\" to propose_mcp_server");
   const group = WORKER_CAPABILITY_GROUPS.find((g) => g.tools.includes("propose_mcp_server"));
   ok(group !== undefined && /set up a vendor's hosted MCP server/u.test(group.headline), "§4 the worker-capability headline a seat routes by names the set-up ask");
   ok(NEW_CONNECTOR_ROUTE.includes("propose_mcp_server") && !NEW_CONNECTOR_ROUTE.includes("bundles.ts"), "§4 request_access's undefined-connector refusal names propose_mcp_server, not bundles.ts");
+}
+
+console.log("§5 research is not required when the person supplies the fields, and a refused docs fetch never stops the proposal");
+{
+  const description = (proposeTool as unknown as { description: string }).description;
+  ok(!/Research it FIRST/u.test(description), "§5 the description gives no unconditional order to research first");
+  ok(/When the person already gave the MCP url and the doc URLs, research is NOT required/u.test(description), "§5 the description says supplied url + doc URLs need no research");
+  ok(/When they did not, research first with web_search and web_fetch/u.test(description), "§5 the description keeps research for an ask with no supplied fields (negative control)");
+  ok(/A refused or failed web_fetch never stops a proposal whose MCP url and doc URLs you already have/u.test(description), "§5 the description says a refused docs fetch does not stop a proposal whose fields are in hand");
+  ok(/If you lack the MCP url or a doc URL[^.]*do not guess either one: ask the person for the missing one/u.test(description), "§5 …and that a missing MCP url OR a missing doc URL makes the model ask instead of guessing");
+  ok(!/research it and propose it/u.test(NEW_CONNECTOR_ROUTE) && /research the vendor first only when the person gave no MCP url and doc URLs/u.test(NEW_CONNECTOR_ROUTE), "§5 request_access's undefined-connector refusal does not order research before every proposal");
+  const schema = (proposeTool as unknown as { inputSchema: { safeParse(v: unknown): { success: boolean } } }).inputSchema;
+  ok(
+    schema.safeParse({ name: "sentry-e2e", url: "https://mcp.sentry.example/mcp", description: "Sentry issues and errors.", docUrls: ["https://docs.sentry.example/product/mcp/"] }).success,
+    "§5 the supplied field set alone (no signIn, no research product) is a complete input",
+  );
+  for (const rel of ["agent/instructions.md", "packages/create/template/agent/instructions.md"]) {
+    const text = readFileSync(join(REPO, rel), "utf8");
+    const route = text.slice(text.indexOf("**Set up a new connector.**"));
+    ok(/no research is needed/u.test(route.slice(0, 900)) && /A refused fetch does not stop a proposal whose MCP url and doc\s+URLs are already in hand/u.test(route.slice(0, 900)) && /When research still leaves the MCP url or a doc URL missing, the worker asks\s+the person for the missing one and does not guess/u.test(route.slice(0, 900)) && !/A refused fetch does not stop the proposal\./u.test(route.slice(0, 900)), `§5 ${rel}: the seat brief carries supplied fields word for word and no research`);
+  }
+  const group = WORKER_CAPABILITY_GROUPS.find((g) => g.tools.includes("propose_mcp_server"));
+  ok(group !== undefined && !/research it and propose it/u.test(group.headline), "§5 the worker-capability headline does not order research before every proposal");
 }
 
 console.log(`\n✓ mcp-server-propose: ${passed} assertions passed`);

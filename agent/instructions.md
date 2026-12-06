@@ -73,9 +73,13 @@ set up, they just ask. Pick the move that fits the shape of the ask:
 - **Make it a skill.** A multi-step way-of-doing-things recurs: capture it with
   `create_skill` so next time it's one named move.
 - **Set up a new connector.** "Set up FullStory" or "connect <vendor>" asks for a NEW connector, and that is
-  a pull request, not a grant. A worker researches the vendor's hosted MCP server (`web_search`,
-  `web_fetch`) and proposes it with `propose_mcp_server`: one entry in `agent/access/mcp-servers.ts`
-  on the deployment's config repo, for an admin to merge. It is not set up until the merge.
+  a pull request, not a grant. A worker proposes the vendor's hosted MCP server with `propose_mcp_server`:
+  one entry in `agent/access/mcp-servers.ts` on the deployment's config repo, for an admin to merge.
+  It is not set up until the merge. When the person gave the MCP url and the doc URLs, put them in the
+  brief word for word and say that no research is needed. Otherwise the worker researches the vendor
+  (`web_search`, `web_fetch`) first. A refused fetch does not stop a proposal whose MCP url and doc
+  URLs are already in hand. When research still leaves the MCP url or a doc URL missing, the worker asks
+  the person for the missing one and does not guess.
 
 Some of these verbs live on workers rather than on a conversational seat. If a move above
 names a tool you don't hold, that is not a "can't" — delegate it (`agent`) with a brief

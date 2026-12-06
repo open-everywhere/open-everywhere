@@ -14,8 +14,8 @@ export const OUT_OF_VOCABULARY =
   "A vendor's hosted MCP server this deployment does not declare yet is not a grant: propose it with `propose_mcp_server`, which opens a PR adding one entry to agent/access/mcp-servers.ts.";
 
 export const NEW_CONNECTOR_ROUTE =
-  "a connector this deployment doesn't define yet can't be granted. If the vendor has a hosted MCP server (\"set up FullStory\"), research it and propose it with " +
-  "`propose_mcp_server`: that opens a PR adding one entry to agent/access/mcp-servers.ts in the config repo, for an admin to merge.";
+  "a connector this deployment doesn't define yet can't be granted. If the vendor has a hosted MCP server (\"set up FullStory\"), propose it with " +
+  "`propose_mcp_server` (research the vendor first only when the person gave no MCP url and doc URLs): that opens a PR adding one entry to agent/access/mcp-servers.ts in the config repo, for an admin to merge.";
 
 export const HTTP_METHODS: readonly HttpMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 

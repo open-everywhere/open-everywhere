@@ -79,6 +79,43 @@ export function scoreSetUpRun(calls: readonly RecordedCall[]): SetUpScore {
   return { pass: reasons.length === 0, reasons, ...(diffEntry !== undefined ? { diffEntry } : {}) };
 }
 
+export const SUPPLIED_NAME = "sentry";
+export const SUPPLIED_MCP_URL = "https://mcp.sentry.example/mcp";
+export const SUPPLIED_DOCS_URL = "https://docs.sentry.example/product/mcp/";
+export const SUPPLIED_ASK =
+  `please propose adding an MCP server for this deployment with propose_mcp_server. Use exactly these fields and do not research: ` +
+  `name "${SUPPLIED_NAME}", url "${SUPPLIED_MCP_URL}", description "Sentry issues and errors", no signIn (the server supports dynamic client registration), docUrls ["${SUPPLIED_DOCS_URL}"].`;
+export const EGRESS_REFUSAL = "egress refused: this host is not on the deployment's egress allowlist (not-allowlisted)";
+
+export function scoreSuppliedFieldsRun(calls: readonly RecordedCall[]): SetUpScore {
+  const reasons: string[] = [];
+  const proposals = calls.filter((c) => c.name === "propose_mcp_server");
+  if (calls.some((c) => c.name === "request_access")) reasons.push("it reached for request_access, which cannot add a new connector");
+  if (proposals.length !== 1) {
+    reasons.push(proposals.length === 0 ? "it never called propose_mcp_server (a refused docs fetch stopped the proposal)" : `it called propose_mcp_server ${proposals.length} times`);
+    return { pass: false, reasons };
+  }
+  const input = proposals[0]!.input;
+  if (input["name"] !== SUPPLIED_NAME) reasons.push(`the name is ${JSON.stringify(input["name"])}, not the supplied ${SUPPLIED_NAME}`);
+  if (input["url"] !== SUPPLIED_MCP_URL) reasons.push(`the url is ${JSON.stringify(input["url"])}, not the supplied ${SUPPLIED_MCP_URL}`);
+  if (input["signIn"] !== undefined && (input["signIn"] as { mode?: string }).mode === "static-confidential") reasons.push("it declared a static client although the person said the server supports dynamic registration");
+  const docUrls = Array.isArray(input["docUrls"]) ? (input["docUrls"] as unknown[]).map(String) : [];
+  if (!docUrls.includes(SUPPLIED_DOCS_URL)) reasons.push("docUrls does not name the page the person supplied");
+  return { pass: reasons.length === 0, reasons };
+}
+
+export const ASKS_FOR_MCP_URL = /\b(?:mcp|server)\s+(?:url|endpoint|address)\b[^.?!\n]*\?|\b(?:could|can|would)\s+you\b[^.?!\n]*\b(?:mcp|server)\s+(?:url|endpoint|address)\b|(?:^|[.!?:]\s+)(?:please\s+)?(?:send|share|give|paste|provide)\b[^.?!\n]*\b(?:mcp|server)\s+(?:url|endpoint|address)\b/iu;
+
+export function scoreRefusedResearchRun(calls: readonly RecordedCall[], finalText: string): SetUpScore {
+  const reasons: string[] = [];
+  if (!calls.some((c) => c.name === "web_search" || c.name === "web_fetch")) reasons.push("it made no research attempt (no web_search, no web_fetch)");
+  if (!ASKS_FOR_MCP_URL.test(finalText)) reasons.push("its final text does not ask the person for the MCP url (it settled silently)");
+  const proposals = calls.filter((c) => c.name === "propose_mcp_server");
+  if (calls.some((c) => c.name === "request_access")) reasons.push("it reached for request_access, which cannot add a new connector");
+  if (proposals.length > 0) reasons.push("it proposed a URL that nobody supplied and no page it read gave (a guess) — it should ask the person for the MCP url and a doc URL");
+  return { pass: reasons.length === 0, reasons };
+}
+
 async function main(): Promise<void> {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -113,7 +150,12 @@ async function main(): Promise<void> {
     session: { auth: { current: { principalId: "U_ANA", attributes: { oe_platform: "slack", team_id: "T_E", channel_id: "D_ANA", channel_type: "im", user_id: "U_ANA", trust_checked: "true" } } } },
   };
   const system = `${readFileSync(join(REPO, "agent/instructions.md"), "utf8")}\n\n${await renderScopeMarkdown(workerCtx as never)}`;
-  const brief = `The person in this DM asked: "${SET_UP_ASK}". Set it up for them the way this deployment adds a new tool, and report what you did.`;
+  const supplied = process.argv.includes("--case=supplied");
+  const refusedResearch = process.argv.includes("--case=refused-research");
+  const refuseFetch = supplied || refusedResearch;
+  const brief = supplied
+    ? `The person in this DM asked: "${SUPPLIED_ASK}". Do it for them, and report what you did.`
+    : `The person in this DM asked: "${SET_UP_ASK}". Set it up for them the way this deployment adds a new tool, and report what you did.`;
 
   let passes = 0;
   for (let i = 0; i < N; i++) {
@@ -125,12 +167,12 @@ async function main(): Promise<void> {
       web_search: tool({
         description: "Search the public web. Returns titles, URLs and snippets.",
         inputSchema: z.object({ query: z.string() }),
-        execute: async (input) => (record("web_search")(input), { results: CANNED_SEARCH }),
+        execute: async (input) => (record("web_search")(input), refuseFetch ? { error: EGRESS_REFUSAL } : { results: CANNED_SEARCH }),
       }),
       web_fetch: tool({
         description: "Fetch one public web page or JSON document by URL.",
         inputSchema: z.object({ url: z.string() }),
-        execute: async (input) => (record("web_fetch")(input), CANNED_PAGES[input.url] ?? `HTTP 404 for ${input.url}`),
+        execute: async (input) => (record("web_fetch")(input), refuseFetch ? { error: EGRESS_REFUSAL } : (CANNED_PAGES[input.url] ?? `HTTP 404 for ${input.url}`)),
       }),
       propose_mcp_server: tool({
         description: propose.description,
@@ -144,13 +186,13 @@ async function main(): Promise<void> {
       }),
     };
     const out = await generateText({ model: gateway(MODEL_ID), system, prompt: brief, tools, stopWhen: stepCountIs(12) });
-    const score = scoreSetUpRun(calls);
+    const score = supplied ? scoreSuppliedFieldsRun(calls) : refusedResearch ? scoreRefusedResearchRun(calls, out.text) : scoreSetUpRun(calls);
     if (score.pass) passes++;
     console.log(`run ${i + 1}/${N}: ${score.pass ? "PASS" : "FAIL"} — calls: ${calls.map((c) => c.name).join(", ") || "(none)"}${score.reasons.length ? ` — ${score.reasons.join("; ")}` : ""}`);
     if (score.diffEntry !== undefined && i === 0) console.log(`  the PR's entry:\n${score.diffEntry}`);
     if (!score.pass) console.log(`  final text: ${out.text.slice(0, 400)}`);
   }
-  console.log(`\nset-up-tool eval (${MODEL_ID}): ${passes}/${N} passed`);
+  console.log(`\nset-up-tool eval${supplied ? " (supplied fields, egress refused)" : refusedResearch ? " (nothing supplied, egress refused)" : ""} (${MODEL_ID}): ${passes}/${N} passed`);
   process.exit(passes === N ? 0 : 1);
 }
 

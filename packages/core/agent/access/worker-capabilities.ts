@@ -133,7 +133,7 @@ export const WORKER_CAPABILITY_GROUPS: readonly WorkerCapabilityGroup[] = [
   },
   {
     id: "identity-and-access",
-    headline: "Link somebody's other accounts, ask somebody to lend their own connector account for this conversation, ask for access this scope lacks, set up a vendor's hosted MCP server (\"set up FullStory\": research it and propose it as a PR), stand up a new agent, explain why something is refused, review whether the access here still fits",
+    headline: "Link somebody's other accounts, ask somebody to lend their own connector account for this conversation, ask for access this scope lacks, set up a vendor's hosted MCP server (\"set up FullStory\": propose it as a PR, and research it first only when the person gave no MCP url and doc URLs), stand up a new agent, explain why something is refused, review whether the access here still fits",
     tools: [
       "link_identity",
       "confirm_link",

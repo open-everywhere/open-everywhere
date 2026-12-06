@@ -113,7 +113,7 @@ function prBody(args: McpServerProposeArgs, decidedBy: string): string {
     JSON.stringify(args.declaration, null, 2),
     "```",
     "",
-    "**Vendor documentation the agent used** — check the URL above against these:",
+    "**Vendor documentation named on the request** (the agent's research or the requester's own links; the agent may not have read them) — check the URL above against these:",
     ...args.docUrls.map((u) => `- ${inlineForReview(u)}`),
     "",
     `**${mcpServerReachLine(args.declaration)}**`,
@@ -125,7 +125,7 @@ function prBody(args: McpServerProposeArgs, decidedBy: string): string {
     ...(args.reason ? [`Reason: ${inlineForReview(args.reason)}`] : []),
     "",
     "---",
-    "The agent researched this entry; the diff is the deterministic MCP-server codemod applied to the entry frozen on the request card.",
+    "The entry comes from the request card, and the agent may not have verified it. The diff is the deterministic MCP-server codemod applied to the entry frozen on the request card.",
     "Merging declares the server; `oe build` then writes its connection. Closing this PR unmerged declines the request.",
     "See docs/extending/connectors.md#declare-an-mcp-server-in-your-app.",
   ].join("\n");

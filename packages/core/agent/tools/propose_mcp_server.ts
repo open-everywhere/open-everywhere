@@ -45,8 +45,12 @@ const HTTPS_URL = z.string().url().refine((u) => u.startsWith("https://"), "must
 
 export default defineTool({
   description:
-    "Propose setting up a vendor's hosted MCP server for this deployment — the answer to \"set up FullStory\" or \"connect <vendor>\". Research it FIRST with web_search and web_fetch: find the vendor's OWN MCP endpoint in its docs, then read its OAuth metadata (/.well-known/oauth-protected-resource on the MCP URL, then /.well-known/oauth-authorization-server on the server it names). A `registration_endpoint` there means dynamic client registration: omit `signIn` (or pass only `scopes`). No registration endpoint means the vendor issues a static client: pass `signIn.mode: \"static-confidential\"` with its endpoints, the public client id and a secret REF like \"db:<vendor>:oauth-client-secret\" — never a secret value. " +
-    "This does NOT set anything up. It posts a card; approving it opens a pull request on the deployment's config repo that adds ONE entry to agent/access/mcp-servers.ts, for an admin to merge. The PR names the doc URLs you pass, so pass the pages you actually read, and every vendor-side step a person must do by hand. A merged entry reaches EVERY internal person who can DM the agent unless `people.groups` narrows it — say so to the person. Refused in an external or guest conversation. The posted card IS the reply — do not add narration after this call.",
+    "Propose setting up a vendor's hosted MCP server for this deployment — the answer to \"set up FullStory\" or \"connect <vendor>\". " +
+    "When the person already gave the MCP url and the doc URLs, research is NOT required: call this tool with their fields. " +
+    "When they did not, research first with web_search and web_fetch: find the vendor's OWN MCP endpoint in its docs, then read its OAuth metadata (/.well-known/oauth-protected-resource on the MCP URL, then /.well-known/oauth-authorization-server on the server it names). A `registration_endpoint` there means dynamic client registration: omit `signIn` (or pass only `scopes`). No registration endpoint means the vendor issues a static client: pass `signIn.mode: \"static-confidential\"` with its endpoints, the public client id and a secret REF like \"db:<vendor>:oauth-client-secret\" — never a secret value. " +
+    "A refused or failed web_fetch never stops a proposal whose MCP url and doc URLs you already have (from the person, or from pages you did read): this tool reads no URL, so call it with them and name in `reason` any page you could not read. An admin checks the entry against the doc URLs before the merge. " +
+    "If you lack the MCP url or a doc URL (the person did not give it, and you could not read it), do not guess either one: ask the person for the missing one. " +
+    "This does NOT set anything up. It posts a card; approving it opens a pull request on the deployment's config repo that adds ONE entry to agent/access/mcp-servers.ts, for an admin to merge. The PR names the doc URLs you pass, so pass the pages you read or the pages the person gave, and every vendor-side step a person must do by hand. A merged entry reaches EVERY internal person who can DM the agent unless `people.groups` narrows it — say so to the person. Refused in an external or guest conversation. The posted card IS the reply — do not add narration after this call.",
   inputSchema: z.object({
     name: z.string().min(1).describe('The connection slug: lowercase, a letter first, e.g. "fullstory".'),
     url: HTTPS_URL.describe("The vendor's hosted MCP endpoint, from the vendor's own docs. No query string."),
@@ -71,9 +75,9 @@ export default defineTool({
       .optional()
       .describe("Omit for dynamic client registration with no scopes."),
     peopleGroups: z.array(z.string().min(1)).optional().describe("Person-groups to narrow the server to. Omit to give it to every internal person who can DM the agent."),
-    docUrls: z.array(HTTPS_URL).min(1).max(8).describe("The vendor documentation pages you read to get the URL and the sign-in. The reviewer checks the entry against them."),
+    docUrls: z.array(HTTPS_URL).min(1).max(8).describe("The vendor documentation pages for the URL and the sign-in: the pages you read, or the pages the person gave. The reviewer checks the entry against them."),
     vendorSteps: z.array(z.string().min(1)).max(8).optional().describe("Steps a person must do in the vendor's console, e.g. \"Create an OAuth app in Settings → Integrations\"."),
-    reason: z.string().optional().describe("Why this is wanted, for the PR body."),
+    reason: z.string().optional().describe("Why this is wanted, and any doc page you could not read, for the PR body."),
   }),
   outputSchema: z.object({
     proposed: z.boolean(),
