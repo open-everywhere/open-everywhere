@@ -3303,7 +3303,7 @@ export const SECTION_DEPLOY: readonly DocEntry[] = [
       "```json",
       "{",
       "  \"contract\": 1,",
-      "  \"version\": { \"app\": \"unversioned\", \"core\": \"0.12.1\", \"eve\": \"1.0.2\" },",
+      "  \"version\": { \"app\": \"unversioned\", \"core\": \"0.12.2\", \"eve\": \"1.0.2\" },",
       "  \"host\": \"vercel\",",
       "  \"requirements\": [",
       "    { \"id\": \"node-24\", \"met\": \"yes\", \"detail\": \"running node 24.21.0, which satisfies 24.x\" }",

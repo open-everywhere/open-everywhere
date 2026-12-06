@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "0.12.2",
+      "date": "2026-12-06",
+      "summary": "A patch release. It needs no upgrade step.",
+      "evePeer": "1.0.2",
+      "breaking": [],
+      "configMigrations": [],
+      "env": {
+        "added": [],
+        "removed": []
+      },
+      "manualSteps": [],
+      "removedFiles": [],
+      "newDefaults": []
+    },
+    {
       "version": "0.12.1",
       "date": "2026-12-06",
       "summary": "A patch release. It needs no upgrade step.",

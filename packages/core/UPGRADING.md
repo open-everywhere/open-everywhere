@@ -77,8 +77,8 @@ and the installed core ships no `upgrading.json`. Install the target core beside
 gitignored `.open-everywhere/` directory, and run that core's `oe` from the app root:
 
 ```sh
-npm install --prefix .open-everywhere/bootstrap @open-everywhere/core@0.12.1 tsx@4
-node .open-everywhere/bootstrap/node_modules/@open-everywhere/core/bin/oe.js upgrade --to 0.12.1
+npm install --prefix .open-everywhere/bootstrap @open-everywhere/core@0.12.2 tsx@4
+node .open-everywhere/bootstrap/node_modules/@open-everywhere/core/bin/oe.js upgrade --to 0.12.2
 ```
 
 The run renames `create-open-everywhere`, bumps every pin, installs, and then reads the target's
@@ -94,6 +94,14 @@ that release or a later one as the target, this one-liner is the bootstrap too:
 ```sh
 npx -p @open-everywhere/core@<version> oe upgrade --to <version>
 ```
+
+## 0.12.2 — 2026-12-06
+
+A patch release. It needs no upgrade step.
+
+eve peer: `1.0.2`
+
+No breaking change, no config migration, no env change, no manual step and no new default.
 
 ## 0.12.1 — 2026-12-06
 
