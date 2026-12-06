@@ -2596,4 +2596,46 @@ console.log("27. the fire report join ignores the creation turn's posts:");
   ok(/linkCodeFromPosts\(\[mintReply, \.\.\.\(await dm\.collectBotMessagesAfter\(mintTs, mintTs\)\)\]\)/u.test(link), "🔴 OPE-2855: S-LINK-SLACK parses the code from every bot post in the DM after the mint ask");
   ok(!/parseLinkCode\(mintReply\.text\)/u.test(link), "…and no longer from the wake's reply alone");
 }
+{
+  // OPE-2863: ship #268's J4 graded the seat's done:false hand-off post instead of the answer 30 s later.
+  const { isFillerAck: fillerAck2863 } = await import("./scenarios.js");
+  const { pollForOwnWakeReply } = await import("./read-channel-lib.js");
+  const HANDOFF = "I'll submit the request…";
+  ok(fillerAck2863(HANDOFF) === false, "🔴 OPE-2863 NEGATIVE CONTROL: the text skip alone does NOT recognise the hand-off text, so a text-only wait accepts it");
+  const SURFACE = "slack/T0E2E/C0E2E";
+  const iso = (s: number): string => new Date(s * 1000).toISOString();
+  const ts = (s: number): string => `${s}.000100`;
+  const ASK = 1_795_200_000;
+  const row = (action: string, s: number, detail: Record<string, unknown>): AuditWireEntry => ({ ts: iso(s), org: "default", platform: "slack", workspace: "e2e", action, detail });
+  const ingress = row("wake.ingress", ASK + 1, { wakeId: "w-j4", surfaceKey: SURFACE, vendorTs: new Date(ASK * 1000).toISOString() });
+  const turnStart = row("wake.turn_start", ASK + 2, { wakeId: "w-j4" });
+  const handoffRow = row("reply.post", ASK + 10, { wakeId: "w-j4", id: ts(ASK + 10), done: false });
+  const answerRow = row("reply.post", ASK + 40, { wakeId: "w-j4", id: ts(ASK + 40), done: true });
+  const cand = (s: number, text: string) => ({ id: ts(s), atMs: s * 1000, substantive: !fillerAck2863(text), wanted: true, edited: false });
+  const handoff = cand(ASK + 10, HANDOFF);
+  const answer = cand(ASK + 40, "I can't add a brand-new host from here — an admin has to add it by a manual pull request.");
+  const rowsSeq = [[ingress, turnStart, handoffRow], [ingress, turnStart, handoffRow], [ingress, turnStart, handoffRow, answerRow]];
+  const msgSeq = [[handoff], [handoff], [handoff, answer]];
+  let now = 0;
+  let r = 0;
+  let m = 0;
+  const pick = <T,>(seq: readonly (readonly T[])[], i: number): readonly T[] => seq[Math.min(i, seq.length - 1)] ?? [];
+  const outcome = await pollForOwnWakeReply(
+    { now: () => now, sleep: async (d: number) => { now += d; }, fetchRows: async () => pick(rowsSeq, r++), fetchCandidates: async () => pick(msgSeq, m++) },
+    { vendorMs: ASK * 1000, surfaceKey: SURFACE },
+    { timeoutMs: 100_000, pollMs: 5_000 },
+  );
+  ok(outcome.kind === "own-wake" && outcome.id === ts(ASK + 40), `🔴 OPE-2863: the own-wake wait skips the done:false hand-off "${HANDOFF}" and returns the real answer 30 s later (got ${JSON.stringify(outcome)})`);
+  const j4 = legBodyOf("J4");
+  ok(j4.length > 0 && /const hostReply = await awaitOwnWakeReply\(ctx, slack, hostTs, \{/u.test(j4), "🔴 OPE-2863: J4's out-of-vocabulary host ask waits through awaitOwnWakeReply, which reads the reply.post done flag");
+  ok(!/slack\.awaitThreadReply\(hostTs/u.test(j4), "…and no longer through the text-only thread wait");
+}
+{
+  // OPE-2863: S-ROUTINE-CONNECTOR-WRITE counts only its own routine's fence rows, and sweeps leftovers first.
+  const rcw = legBodyOf("S-ROUTINE-CONNECTOR-WRITE");
+  ok(/const rowsB = await connectorRows\(b, routineIdsCreatedIn\);/u.test(rcw), "🔴 OPE-2863: arm B's fence rows are attributed to the routines its own creation card wrote");
+  ok(/const rowsA = await connectorRows\(a, \(\) => new Set\(\[a\.routineId\]\)\);/u.test(rcw), "🔴 OPE-2863: arm A's fence rows are attributed to the routine it seeded");
+  ok(/ownRoutineFenceRows\(read, OP, ownIds\)/u.test(rcw), "…through ownRoutineFenceRows, so an orphan routine's refusal never reaches a gate");
+  ok(rcw.indexOf("isLeftoverConnectorWriteRoutine(r)") > 0 && rcw.indexOf("isLeftoverConnectorWriteRoutine(r)") < rcw.indexOf("const runArmB"), "🔴 OPE-2863: the leg retires leftover routines from earlier attempts before either arm drives");
+}
 console.log(`✓ ${n} gate-joins assertions passed`);

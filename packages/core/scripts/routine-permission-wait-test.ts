@@ -34,7 +34,7 @@ const { routinePermissionKey } = await import("../agent/routines/routine.js");
 const { ROUTINE_PERMISSION_NO_EXPIRY } = await import("../agent/routines/declared-permissions.js");
 const { ROUTINE_PERMISSION_KIND } = await import("../agent/approvals/routine-permission.js");
 const { routinePermissionAskedMemo } = await import("../agent/approvals/session-grant.js");
-const { consumeRoutineRunPermissionRefusals } = await import("../agent/approvals/card-signal.js");
+const { approvalGateRanThisTurn, consumeRoutineRunPermissionRefusals } = await import("../agent/approvals/card-signal.js");
 const { readRoutinePermissionCardState, routineCardProbe } = await import("../agent/routines/permission-card.js");
 const { overrideSettingsForTest } = await import("../agent/settings/settings.js");
 const {
@@ -577,6 +577,24 @@ await inTurn("sess-card", "turn_0", async () => {
   ok((await store.getSessionApproval(ORG, KEY, "pr.open", new Date().toISOString())) === null, "§probe: the negative control — there really is no grant row to read");
   await updateRoutine(ORG, SURFACE, "r-nightly", { promptGeneration: 1 });
 }
+
+await inTurn("sess-gate-ran", "turn_refused", async () => {
+  // OPE-2860: the nested routine-permission propose can find its card already pending while the ask
+  // memo is missing (a redelivery before the memo lands, or two runs of one routine generation). It
+  // dedups inside requestApproval, and the outer act is still refused. The turn-scoped gate-ran
+  // signal must not arm for that refused turn.
+  setWait(0);
+  await store.revokeSessionApprovals(ORG, KEY);
+  await fire("gate-ran seed");
+  const pendingBefore = (await cards()).filter((r) => r.status === "pending").length;
+  ok(pendingBefore >= 1, "§gate-ran: a routine permission card is pending going in");
+  await store.revokeSessionApprovals(ORG, KEY);
+  ok((await readRoutinePermissionCardState(ORG, KEY, "pr.open", new Date().toISOString())).state === "absent", "§gate-ran: the ask memo is gone, so the nested propose runs again");
+  const refusal = await fire("gate-ran refused");
+  ok(refusal.includes("ask-unattended"), "§gate-ran: the outer act is refused");
+  ok((await cards()).filter((r) => r.status === "pending").length === pendingBefore, "§gate-ran: the nested propose found the pending card and minted none");
+  ok(!approvalGateRanThisTurn(), "🔴 §gate-ran: the refused turn does not arm the turn-scoped gate-ran signal");
+});
 
 await removeTempDir(tmp);
 console.log(`✓ routine permission wait: ${passed} assertions passed`);

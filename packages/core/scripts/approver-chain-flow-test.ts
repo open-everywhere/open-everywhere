@@ -48,6 +48,11 @@ registerConfig({
             req.action === "webhook.rotate" && req.domain === "hookfast" ? "allow" : undefined,
         },
         {
+          name: "spendfast-lower",
+          approve: (req: { readonly domain?: string; readonly action?: string }) =>
+            req.action === "spend.clear" && req.domain === "spendfast" ? "allow" : undefined,
+        },
+        {
           name: "rulefast-lower",
           approve: (req: { readonly domain?: string; readonly action?: string }) =>
             req.action === "routine.policy.add" && req.domain === "rulefast" ? "allow" : undefined,
@@ -66,6 +71,8 @@ registerConfig({
     { name: "plain", reach: ["slack/T1/C_PLAIN"] },
     { name: "hookfast", reach: ["slack/T1/C_HOOK"] },
     { name: "rulefast", reach: ["slack/T1/C_RULE"] },
+    { name: "spendfast", reach: ["slack/T1/C_SPENDFAST"] },
+    { name: "spendask", reach: ["slack/T1/C_SPENDASK"] },
   ],
   loadSilos: () => [],
   domainsForSurface: () => [],
@@ -427,5 +434,88 @@ const rotateArgs = {
   }
 }
 
-console.log(`✓ approver-chain-flow: ${passed} assertions — ask parity (card + chain row), operator deny (nothing minted), config lowering (frozen args executed, wedge row decided by the chain), unattended fail-fast, BYPASS-as-transform, deny-survives-bypass, DENY_ALL, the non-tool-kind carve-out, the OPE-310 beneficiary-clicker floor, the OPE-438 taint verdict shift (attended ⇒ card, unattended ⇒ deny naming taint, clean ⇒ unchanged), and the OPE-1348 one-row-per-authorisation-per-turn wedge`);
+{
+  // OPE-2860: a spend-cap clear whose approval gate ran but minted no NEW card. The gate ran, so the
+  // approval-claim guard names the gate as the cause, never the room's unrelated standing write grant.
+  const { approvalGateRanThisTurn, peekCardPostedThisTurn } = await import("../agent/approvals/card-signal.js");
+  const { noteStandingWriteGrants } = await import("../agent/channels/standing-authority.js");
+  const { guardApprovalClaims } = await import("../agent/channels/approval-claim-guard.js");
+  const REPLY = "Done, the override is cleared. No approval card was presented.";
+  const NOTION_GRANT = [{ host: "api.notion.com", credential: "notion-rest", verb: ["PATCH", "POST"] as readonly string[] }];
+  const clearInput = (scopeKey: string, domain: string, channelId: string) => ({
+    org: "test-org",
+    kind: "spend.clear",
+    args: { org: "test-org", scopeKey, level: "surface", currentCap: 1000, currentUsd: null },
+    scopeKey,
+    domain,
+    requestedBy: "U_HUMAN",
+    channelId,
+    threadTs: null,
+    chain: { unattended: false },
+  });
+  const startTurn = async (sessionId: string, turnId: string): Promise<void> => {
+    const events = telemetryHook.events as unknown as Record<string, (e: unknown, c: unknown) => unknown>;
+    await events["turn.started"]!({ type: "turn.started", data: { turnId } }, { session: { id: sessionId } });
+  };
+  const read = () => ({ card: peekCardPostedThisTurn(), gate: approvalGateRanThisTurn(), guard: guardApprovalClaims(REPLY, undefined) });
+
+  const measured = await inTurn("sess-spend-j3", "turn_j3", async () => {
+    noteStandingWriteGrants(NOTION_GRANT);
+    return read();
+  });
+  ok(!measured.gate && !measured.card, "spend-clear cause: a turn that never reached the gate records no gate signal");
+  ok(
+    measured.guard.withheld.length === 1 && measured.guard.cause === "standing-write-grant",
+    `spend-clear cause: with no gate, the standing grant still withholds the claim — the guard is not loosened (got ${measured.guard.cause})`,
+  );
+
+  const auto = await inTurn("sess-spend-auto", "turn_auto", async () => {
+    noteStandingWriteGrants(NOTION_GRANT);
+    const res = await requestApproval(clearInput("slack/T1/C_SPENDFAST", "spendfast", "C_SPENDFAST"), { postCard });
+    const now = read();
+    await startTurn("sess-spend-auto", "turn_auto_next");
+    return { res, now, next: read() };
+  });
+  ok(auto.res.autoApproved?.resolvedBy === "custom:spendfast-lower", "spend-clear cause: the approver chain auto-approved the clear");
+  ok(!auto.now.card, "spend-clear cause: the auto-approved clear minted no card");
+  ok(auto.now.gate, "🔴 spend-clear cause: the auto-approved clear records that the gate ran this turn");
+  ok(
+    auto.now.guard.withheld.length === 1 && auto.now.guard.cause === "approval-gate-ran",
+    `🔴 spend-clear cause: the claim is withheld for the gate that ran, not the api.notion.com grant (got ${auto.now.guard.cause})`,
+  );
+  ok(!auto.now.guard.body.includes("api.notion.com"), "spend-clear cause: the host line does not point the room at the unrelated grant");
+  ok(!auto.next.gate && auto.next.guard.cause === "standing-write-grant", "spend-clear cause: the signal is turn-scoped — the next turn does not inherit it (negative control)");
+
+  await inTurn("sess-spend-ask", "turn_card", async () => {
+    const res = await requestApproval(clearInput("slack/T1/C_SPENDASK", "spendask", "C_SPENDASK"), { postCard });
+    ok(res.autoApproved === undefined && res.deduped !== true, "spend-clear cause: an unlowered clear posts its card");
+    ok(peekCardPostedThisTurn() && !approvalGateRanThisTurn(), "spend-clear cause: a minted card keeps its own signal, and the no-card signal stays off");
+  });
+  const dup = await inTurn("sess-spend-dup", "turn_dup", async () => {
+    noteStandingWriteGrants(NOTION_GRANT);
+    const res = await requestApproval(clearInput("slack/T1/C_SPENDASK", "spendask", "C_SPENDASK"), { postCard });
+    return { res, now: read() };
+  });
+  ok(dup.res.deduped === true, "spend-clear cause: an identical clear in another session finds the pending card");
+  ok(!dup.now.card && dup.now.gate, "🔴 spend-clear cause: the already-pending clear records that the gate ran, with no new card");
+  ok(dup.now.guard.cause === "approval-gate-ran", `🔴 spend-clear cause: the already-pending clear names the gate (got ${dup.now.guard.cause})`);
+
+  // The redelivery path: the same turn proposes the clear again with a changed volatile arg
+  // (afterCap). The list dedup misses, because the args differ, and the redelivery id finds the card.
+  const withAfter = (afterCap: number) => {
+    const input = clearInput("slack/T1/C_SPENDRE", "spendask", "C_SPENDRE");
+    return { ...input, args: { ...input.args, afterCap, afterUsd: null } };
+  };
+  const redelivery = await inTurn("sess-spend-re", "turn_re", async () => {
+    const first = await requestApproval(withAfter(500), { postCard });
+    const afterFirst = approvalGateRanThisTurn();
+    const second = await requestApproval(withAfter(600), { postCard });
+    return { first, afterFirst, second, afterSecond: approvalGateRanThisTurn() };
+  });
+  ok(redelivery.first.deduped !== true && !redelivery.afterFirst, "spend-clear cause: the first clear posts its card and arms no no-card signal");
+  ok(redelivery.second.deduped === true && redelivery.second.id === redelivery.first.id, "spend-clear cause: the second clear finds the first card through its redelivery id");
+  ok(redelivery.afterSecond, "🔴 spend-clear cause: the redelivered clear records that the gate ran, with no new card");
+}
+
+console.log(`✓ approver-chain-flow: ${passed} assertions — ask parity (card + chain row), operator deny (nothing minted), config lowering (frozen args executed, wedge row decided by the chain), unattended fail-fast, BYPASS-as-transform, deny-survives-bypass, DENY_ALL, the non-tool-kind carve-out, the OPE-310 beneficiary-clicker floor, the OPE-438 taint verdict shift (attended ⇒ card, unattended ⇒ deny naming taint, clean ⇒ unchanged), the OPE-1348 one-row-per-authorisation-per-turn wedge, and the OPE-2860 spend-clear claim cause`);
 await removeTempDir(tmp);

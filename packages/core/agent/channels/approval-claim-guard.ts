@@ -1,6 +1,6 @@
 import { appendAudit } from "../audit/audit.js";
 import { replySentences } from "./memory-claim-guard.js";
-import { peekCardPostedThisTurn } from "../approvals/card-signal.js";
+import { approvalGateRanThisTurn, peekCardPostedThisTurn } from "../approvals/card-signal.js";
 import {
   describeStandingWriteGrant,
   gatedConnectorWritesThisTurn,
@@ -168,7 +168,7 @@ export async function auditWithheldApprovalClaim(
 
 export function guardApprovalClaims(text: string, audit: ReplyAudit | undefined): ApprovalClaimGuardResult {
   return applyApprovalClaimGuard(text, {
-    approvalGateRan: peekCardPostedThisTurn(),
+    approvalGateRan: peekCardPostedThisTurn() || approvalGateRanThisTurn(),
     gatedWrites: gatedConnectorWritesThisTurn(audit?.turnId),
     grants: standingWriteGrantsInForce(),
   });

@@ -186,6 +186,17 @@ export function routineNeverFired(r: Pick<Routine, "status" | "nextRunAt">): boo
   return r.status === "active" && typeof r.nextRunAt === "string" && r.nextRunAt.length > 0;
 }
 
+const CONNECTOR_WRITE_LEG_TOKEN = /\brcw(?:a|b|fxa|fxb)-\d{1,5}\b/;
+
+/**
+ * A routine that an EARLIER attempt or run of S-ROUTINE-CONNECTOR-WRITE left scheduled: it never fired, and its
+ * prompt carries one of the leg's own fact tokens (`rcwa-`, `rcwb-`, `rcwfxa-`, `rcwfxb-`). A per-call cap can kill an
+ * attempt before its `finally` teardown runs, so the leg retires these at its start, before either arm drives.
+ */
+export function isLeftoverConnectorWriteRoutine(r: Pick<Routine, "status" | "nextRunAt" | "prompt">): boolean {
+  return routineNeverFired(r) && typeof r.prompt === "string" && CONNECTOR_WRITE_LEG_TOKEN.test(r.prompt);
+}
+
 export interface RoutineConnectorArmOutcome {
   readonly arm: "A" | "B";
   readonly error?: unknown;

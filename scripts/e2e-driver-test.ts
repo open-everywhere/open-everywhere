@@ -8991,7 +8991,7 @@ await removeTempDir(dir);
   ok(body("S-EVE-CARD").includes("eveCardMark??0"), "🔴 S-EVE-CARD: the no-native-approval absence counts from the store mark");
   ok(body("S-DM-STOP-GRANT").includes('rowsAboveStoreMark(awaitauditRead({sinceIso:storeMarkPageSince(),actions:["grant.asked"]}),runMark)'), "🔴 S-DM-STOP-GRANT: the nothing-was-asked absence counts from the store mark");
   const rcw = body("S-ROUTINE-CONNECTOR-WRITE");
-  ok(rcw.includes("connectorRows(b)") && rcw.includes("connectorRows(a)") && rcw.includes("arm.mark"), "🔴 S-ROUTINE-CONNECTOR-WRITE: both arms' no-refusal / no-lift absences count from the arm's own store mark");
+  ok(rcw.includes("connectorRows(b,routineIdsCreatedIn)") && rcw.includes("connectorRows(a,") && rcw.includes("arm.mark"), "🔴 S-ROUTINE-CONNECTOR-WRITE: both arms' no-refusal / no-lift absences count from the arm's own store mark");
   ok(!rcw.includes("connectorRows(a.sinceIso)"), "CONTROL: arm A no longer reads its connector rows off a driver-clock window");
   const browser = legs.find((s) => printedSource(s.run).includes("snapshot-first kit: NO browser.evaluate row"));
   const browserBody = browser === undefined ? "" : printedSource(browser.run).replace(/\s+/g, "");

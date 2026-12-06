@@ -24,7 +24,7 @@ One deployment of Open Everywhere gives your org all of these together:
 - **Engineering work.** Repository checkout, edits and pull requests behind an approval gate.
 - **Any model.** One setting switches every model role, closed or open-weights.
 
-The [project README](https://github.com/open-everywhere/open-everywhere#how-the-parts-fit) links each
+The [project README](https://github.com/open-everywhere/open-everywhere#how-it-works) links each
 part to its docs.
 
 ## What this package does

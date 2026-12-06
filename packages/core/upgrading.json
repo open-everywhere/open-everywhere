@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "0.12.1",
+      "date": "2026-12-06",
+      "summary": "A patch release. It needs no upgrade step.",
+      "evePeer": "1.0.2",
+      "breaking": [],
+      "configMigrations": [],
+      "env": {
+        "added": [],
+        "removed": []
+      },
+      "manualSteps": [],
+      "removedFiles": [],
+      "newDefaults": []
+    },
+    {
       "version": "0.12.0",
       "date": "2026-11-21",
       "summary": "0.12.0 moves the eve peer from 1.0.0-rc.18 to 1.0.2, the final eve 1.0 bug-fix release (OPE-2709). Every `@open-everywhere/*` package now declares the peer `eve` `1.0.2`, and `npx oe upgrade` pins it. The eve patch moves to `patches/eve+1.0.2.patch` with the same content, so run `npx oe-eve-patch` again after the upgrade. See the manual steps below. 🔴 ROLLBACK AND FORWARD LIMIT: no test proves that eve 1.0.2 resumes a session that eve 1.0.0-rc.18 wrote, or the reverse, such as a parked worker or a pending approval card. Upgrade or roll back across this release only when no session is in flight. 0.12.0 lets an org admin upgrade the deployment from chat (OPE-2237). An org admin tells the agent \"upgrade yourself\". The worker tool `upgrade_self` checks org-admin standing, writes an audit row and returns the steps of the `upgrade-open-everywhere` skill. The worker runs `oe upgrade` in its sandbox and opens the upgrade pull request on `accessRequests.configRepo` with `open_pull_request`. The agent never merges it. A weekly schedule, `upgrade-offer`, says in `accessRequests.adminChannel` that a newer release exists, once for each release unless the record of the offer fails. 0.12.0 also adds public-channel Slack search for the bot (OPE-2678). The opt-in tool `search_slack_public` searches the workspace's public channels, including channels the bot is not in, as the person who asked. It is off until a bundle names it in the new `optInTools` field. 0.12.0 also lets the browser kit run off the Vercel Sandbox, in a per-session docker container behind the egress proxy (OPE-2671). It stays off until `sandbox.boxDockerNetwork` and `browser.boxImage` are both set.",

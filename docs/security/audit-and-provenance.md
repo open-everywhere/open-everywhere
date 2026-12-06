@@ -365,7 +365,7 @@ line there instead:
 
 | What the host observed | What the reply says instead |
 | --- | --- |
-| An approval gate ran this turn | "(This needs an approval, or already has one.)" The signal is armed when a card POSTS and by the routine-grant publish path, not when a person approves, so the line never says the act was approved or that a card is in the room. |
+| An approval gate ran this turn | "(This needs an approval, or already has one.)" Two signals arm it. The card signal arms when a card POSTS and by the routine-grant publish path. A turn-scoped signal arms when a propose reaches the gate and mints no new card: the approver chain auto-approves the act, a routine's armed permission card resolves an unattended ask, or an identical card is already pending. Neither arms when a person approves, so the line never says the act was approved or that a card is in the room. |
 | A `write`- or `destructive`-tier connector op completed with no card | "(There was no approval card this time: an approval for this notion change was already in place.)" |
 | The compiled egress policy leaves a write-capable host open under a named credential | "(There was no approval card this time. This room has standing permission to make changes in api.notion.com, so this change may have used it.)" It names the host, never the credential or the HTTP verbs, and it never says this act used the permission. |
 
@@ -381,7 +381,21 @@ host's line. Every byte before the claim goes out unchanged.
 
 One `approval.claim_withheld` row records it, carrying the number of claims, their shapes, their
 sentence positions and which of the three causes the host named — never the words, which are model
-text that can quote ingested content.
+text that can quote ingested content. The guard checks the causes in the table's order and names the
+first that holds. So a spend-limit clear that the approver chain auto-approves, that a routine's armed
+permission card resolves, or that finds its card already pending, names the gate, never a standing write grant the room also holds.
+
+The `standing-write-grant` cause names a reach, not a change. When a turn reaches no gate and makes
+no gated connector write, a write-capable host open under a named credential still withholds the
+claim. A turn that declines a spend-limit clear in a room with an `api.notion.com` grant therefore
+records `cause: standing-write-grant`: the grant is what the host can name, and the guard does not
+know that the turn made no write. The same holds when the gate REFUSES the act: a deny by the
+approver chain or the approval judge, a card withheld from the room, or a card post that fails. The
+turn-scoped signal does not arm on a refusal, because "(This needs an approval, or already has
+one.)" would misstate a refused act, so that turn names a standing write grant if the room holds one.
+Two exceptions hold. The card signal is per session, so a card posted earlier in the session can
+still read true. The turn-scoped signal is per turn, not per act, so an earlier propose in the same
+turn that the gate let through still arms it. In both cases the refused turn names the gate.
 
 🔴 **What it does NOT cover, stated.** The host sees the egress POLICY, not the individual request:
 the firewall stamps credentials at the sandbox boundary, so no row anywhere proves that a particular

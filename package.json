@@ -368,7 +368,8 @@
     "test:suite-store-reach": "NODE_NO_WARNINGS=1 tsx scripts/suite-store-reach-test.ts",
     "test:oe-upgrade-packed": "NODE_NO_WARNINGS=1 tsx scripts/oe-upgrade-packed-test.ts",
     "test:oe-bin-packed": "NODE_NO_WARNINGS=1 tsx scripts/oe-bin-packed-test.ts",
-    "test:eve-patch-upgrade-packed": "NODE_NO_WARNINGS=1 tsx scripts/eve-patch-upgrade-packed-test.ts"
+    "test:eve-patch-upgrade-packed": "NODE_NO_WARNINGS=1 tsx scripts/eve-patch-upgrade-packed-test.ts",
+    "test:eve-patch-port": "NODE_NO_WARNINGS=1 tsx scripts/eve-patch-port-test.ts"
   },
   "overrides": {
     "zod": "4.5.4",

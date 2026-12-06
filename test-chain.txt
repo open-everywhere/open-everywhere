@@ -212,6 +212,7 @@ test:posix-path
 test:oe-upgrade-packed
 test:oe-bin-packed
 test:eve-patch-upgrade-packed
+test:eve-patch-port
 lint:brand-literals
 lint:friendly-ids
 test:friendly-ids-lint

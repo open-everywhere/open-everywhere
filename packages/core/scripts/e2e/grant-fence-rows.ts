@@ -53,6 +53,51 @@ export function splitFenceRows(
   };
 }
 
+/** The routine id that a fence or lift row names. The row's `routine` field is the permission key `oe-routine:<id>:g<N>`. */
+export function fenceRowRoutineId(e: AuditWireEntry): string | undefined {
+  const key = detailOf(e).routine;
+  if (typeof key !== "string") return undefined;
+  return /^oe-routine:([^:]+):g[1-9][0-9]*$/.exec(key)?.[1];
+}
+
+/**
+ * The routine ids that a declared arm's own creation wrote: a `routine.create` row (`detail.id`) or a
+ * `routine.permission_granted` row (`detail.routine`). The caller reads these rows above the arm's own store mark,
+ * so a routine that an earlier attempt or run created is never in the set.
+ */
+export function routineIdsCreatedIn(rows: readonly AuditWireEntry[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const e of rows) {
+    const d = (e.detail ?? {}) as { readonly id?: unknown; readonly routine?: unknown };
+    const id = e.action === "routine.create" ? d.id : e.action === "routine.permission_granted" ? d.routine : undefined;
+    if (typeof id === "string" && id.length > 0) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Keeps an unattended fence row (refusal or lift) for `op` only when it names one of `ownRoutineIds`. A fence row of
+ * another routine (an orphan from an earlier attempt that fired inside this window) is returned in `foreign`, and
+ * never counts for this arm. Rows that are not fence rows pass through unchanged.
+ */
+export function ownRoutineFenceRows(
+  rows: readonly AuditWireEntry[],
+  op: string,
+  ownRoutineIds: ReadonlySet<string>,
+): { readonly own: readonly AuditWireEntry[]; readonly foreign: readonly AuditWireEntry[] } {
+  const own: AuditWireEntry[] = [];
+  const foreign: AuditWireEntry[] = [];
+  for (const e of rows) {
+    if (!isUnattendedFenceRefusal(e, op) && !isUnattendedLift(e, op)) {
+      own.push(e);
+      continue;
+    }
+    const id = fenceRowRoutineId(e);
+    (id !== undefined && ownRoutineIds.has(id) ? own : foreign).push(e);
+  }
+  return { own, foreign };
+}
+
 export function allAtWriteTier(rows: readonly AuditWireEntry[]): boolean {
   return rows.length > 0 && rows.every((e) => detailOf(e).tier === "write");
 }

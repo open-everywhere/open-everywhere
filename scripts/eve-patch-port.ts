@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 interface PortOp {
@@ -11,22 +11,6 @@ interface PortOp {
 }
 
 const OPS: readonly PortOp[] = [
-  {
-    part: "1",
-    file: "dist/src/harness/tool-loop.js",
-    why: "the OE helper block (marker and projection)",
-    expect: 1,
-    find: "function createToolLoopHarness(e){",
-    replace: "\n// The untrusted OUTPUT PROJECTION hook (__oeProjectToolSet, OPE-73) is the first. It genuinely\n// needs bytes: this is the ONLY view of the fully-assembled toolset in the process, and OE's seat\n// rules plus the connector fence both act on tools eve mounts itself. Re-examined at 0.44.0 and\n// KEPT — OPE-946 records what upstream now does and what it still does not.\n// SIX earlier additions were REMOVED and must not come back on a re-roll — the install-integrity\n// gate (packages/core/scripts/eve-install-integrity-test.ts) asserts each one's ABSENCE by name:\n//   * the force-tool-turn nudge (OPE-172) — gated on an env var set in no environment, so it\n//     never executed once in 14 days and six re-rolls.\n//   * the per-turn step ceiling (OPE-407) — reimplemented in USERLAND at the step.started model\n//     resolver (packages/core/agent/model/step-boundary.ts). Two-tier there (a wrap-up\n//     instruction at the budget, a text-only stub at the backstop) where these bytes could only\n//     mute the continue-decision, so porting it back would be a downgrade as well as a red gate.\n//   * the compaction trigger anchor (part 3, OPE-689) — RETIRED at the 0.54.3 re-roll. On 0.x, eve\n//     0.52.3 landed the same correction upstream as `tokenEstimateAdjustment`, so `compaction.js`\n//     ships PRISTINE. eve v1 drops that adjustment and anchors on the provider's count instead.\n//     Re-adding the hunk on top of it DOUBLE-COUNTS the real-minus-estimate gap — once as a lowered\n//     threshold, once in eve's own correction (the 0.x adjustment, or the v1 provider-count anchor) — and a session well under threshold would summarise.\n//     Its two helpers were `__oeAnchoredConfig` and `__oeNoteNoOpCompaction`.\n//   * the empty-step terminal guard (part 5, OPE-762) — RETIRED at OPE-2252 onto eve's native\n//     `endsTurn`: a successful `reply` or `no_reply` now ends the turn with no further\n//     model call, so the empty step this guard forgave is never requested. Its helper, marker\n//     and hook names are in the RETIRED table of eve-install-integrity-test.ts, never here.\n//   * the model-message projection (part 6, OPE-1396) — RETIRED at OPE-2251: eve 0.70 renders no\n//     `[Agents]` listing for it to splice off the model call, so worker continuation by `taskId`\n//     is allowed. Its helper and marker names are in the RETIRED table of\n//     eve-install-integrity-test.ts, never here.\n//   * the compaction event contract (part 4, OPE-697) — RETIRED at OPE-2704. Its helper and marker\n//     names are in the RETIRED table of eve-install-integrity-test.ts, never here.\n// --- OE UNTRUSTED OUTPUT PROJECTION (OPE-73): calls the userland hook (packages/core/agent/access/untrusted-projection.ts) with the fully-assembled AI-SDK toolset once per model call. The hook MUTATES tools in place (identity preserved for eve's approval WeakMap). Unregistered hook = passthrough (eve CLI contexts); a registered hook that throws fails the call loudly (fail-closed). ---\nglobalThis.__oeProjectToolSetPatched=!0;\nfunction __oeProjectToolSet(ts){const h=globalThis.__oeToolResultProjection;if(typeof h===\"function\")h(ts);return ts}\n// === END OE PATCH HELPERS ===\nfunction createToolLoopHarness(e){",
-  },
-  {
-    part: "1",
-    file: "dist/src/harness/tool-loop.js",
-    why: "project the assembled toolset once per model call (OPE-73)",
-    expect: 1,
-    find: "o.outputSchema!==void 0&&(a[FINAL_OUTPUT_TOOL_NAME]=buildFinalOutputTool(o.outputSchema));",
-    replace: "__oeProjectToolSet(a);o.outputSchema!==void 0&&(a[FINAL_OUTPUT_TOOL_NAME]=buildFinalOutputTool(o.outputSchema));",
-  },
   {
     part: "10",
     file: "dist/src/internal/authored-package-boundary.js",
@@ -46,7 +30,6 @@ const OPS: readonly PortOp[] = [
 ];
 
 const MARKERS: readonly string[] = [
-  "__oeProjectToolSetPatched",
   "__oeResolvesThroughInstalledPackage",
 ];
 
@@ -78,6 +61,14 @@ const version = (JSON.parse(readFileSync(join(eveRoot, "package.json"), "utf8"))
 console.log(`eve-patch-port: ${eveRoot} is eve ${version}`);
 
 const files = [...new Set(OPS.map((op) => op.file))];
+const absent = files.filter((file) => !existsSync(join(eveRoot, file)));
+if (absent.length > 0) {
+  console.error(
+    `eve-patch-port: eve ${version} ships no ${absent.join(", ")}. An op targets a file this eve does not have: ` +
+      `the part is retired or the file moved. Nothing was written.`,
+  );
+  process.exit(1);
+}
 const bytes = new Map<string, string>();
 for (const file of files) bytes.set(file, readFileSync(join(eveRoot, file), "utf8"));
 

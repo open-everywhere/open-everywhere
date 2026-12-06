@@ -200,6 +200,42 @@ ok(assembleAccessInstructions(base) === null, "bare scope -> null (no scope-spec
   ok(md!.includes("`notion-tools__search`"), "granted skills are listed");
 }
 
+// OPE-2862: the declared browser hosts are open on the firewall (access/egress.ts browserHostRules),
+// so the access block must name them before it says "Anything not listed is blocked".
+{
+  const { _setBrowserHostsForTest, resetBrowserHostsForTest } = await import("../agent/access/browser-hosts.js");
+  _setBrowserHostsForTest([
+    { host: "localhost", methods: ["GET"], why: "dev server" },
+    { host: "example.com", methods: ["GET", "HEAD"], why: "harmless target" },
+    { host: "app.vendor.example", methods: ["GET", "POST"], credential: "vendor-login", why: "logged-in app" },
+    { host: "api.github.com", methods: ["GET"], why: "also a reachable host" },
+  ]);
+  const access: EffectiveAccess = { ...base, reachableHosts: [{ host: "api.github.com", viaConnection: null }] };
+  const browserLine = (md: string | null): string =>
+    (md ?? "").split("\n").find((l) => l.startsWith("- Hosts the in-sandbox browser can open")) ?? "";
+
+  overrideSettingsForTest({ browser: { enabled: true } });
+  const md = assembleAccessInstructions(access);
+  const line = browserLine(md);
+  ok(line.includes("`example.com` (GET, HEAD)"), "OPE-2862: an armed browser host is listed with its verbs");
+  ok((md ?? "").indexOf("`example.com`") < (md ?? "").indexOf("Anything not listed is blocked"), "OPE-2862: the browser hosts precede the blocked-at-the-firewall rule");
+  ok(line.includes("localhost") === false, "OPE-2862: a loopback host is not claimed on the firewall");
+  ok(line.includes("app.vendor.example") === false, "OPE-2862: a credentialed row is not listed when the scope lacks its connection");
+  ok(line.includes("api.github.com") === false, "OPE-2862: a host already listed as reachable is not listed twice");
+  const withConn = browserLine(
+    assembleAccessInstructions({ ...access, connections: [{ id: "vendor-login" } as EffectiveAccess["connections"][number]] }),
+  );
+  ok(withConn.includes("`app.vendor.example` (GET, POST, authenticated)"), "OPE-2862: a credentialed row is listed, marked authenticated, when the scope holds its connection");
+
+  overrideSettingsForTest({ browser: { enabled: false } });
+  ok(browserLine(assembleAccessInstructions(access)) === "", "OPE-2862 negative control: browser flag OFF ⇒ no browser host line");
+  ok(assembleAccessInstructions(base) === null, "OPE-2862 negative control: flag OFF and a bare scope still render nothing");
+  overrideSettingsForTest({ browser: { enabled: true } });
+  ok(assembleAccessInstructions(base)?.includes("`example.com` (GET, HEAD)") === true, "OPE-2862: a scope with no other access still learns the browser hosts");
+  resetSettingsForTest();
+  resetBrowserHostsForTest();
+}
+
 {
   const md = renderSurfaceGuide("slack");
   ok(md.includes("mrkdwn") && md.includes("`<@U123>`"), "slack guide names mrkdwn + the mention token");

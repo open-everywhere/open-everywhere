@@ -45,9 +45,12 @@ import { applyAllowRule, auditAllowRuleRefused, dmRulesForProposal, planAllowRul
 import { describeDeclaredPermissionKind, grantableFrozenKey, grantReach, sessionGrantKind } from "./session-grant.js";
 import {
   consumeCardPostedThisTurn,
+  markApprovalGateRanThisTurn,
   markCardPostedThisTurn,
   noteRoutineRunPermissionRefusal,
   peekCardPostedThisTurn,
+  restoreApprovalGateRan,
+  saveApprovalGateRan,
 } from "./card-signal.js";
 import { withArmingApproval } from "./arming-context.js";
 import { getSettings } from "../settings/settings.js";
@@ -624,6 +627,7 @@ export async function requestApproval(
           },
         }).catch(() => undefined);
         emitTelemetry("oe.feature.used", { "oe.feature": "approval_requested", "oe.outcome": "autoapproved" });
+        markApprovalGateRanThisTurn();
         return { id: wedge.id, expiresAt: wedge.expiresAt, autoApproved: { outcome, resolvedBy: "routine-permission-card", grantedBy: card.armedBy } };
       }
       denied();
@@ -692,6 +696,7 @@ export async function requestApproval(
         },
       }).catch(() => undefined);
       emitTelemetry("oe.feature.used", { "oe.feature": "approval_requested", "oe.outcome": "autoapproved" });
+      markApprovalGateRanThisTurn();
       return { id: row.id, expiresAt: row.expiresAt, autoApproved: { outcome, resolvedBy: resolution.resolvedBy } };
     }
   }
@@ -736,6 +741,7 @@ export async function requestApproval(
   );
   if (dup) {
     emitTelemetry("oe.feature.used", { "oe.feature": "approval_requested", "oe.outcome": "deduped" });
+    markApprovalGateRanThisTurn();
     return { id: dup.id, expiresAt: dup.expiresAt, deduped: true };
   }
 
@@ -753,6 +759,7 @@ export async function requestApproval(
       id = redeliveryId;
     } else if (prior.status === "pending" && prior.expiresAt > nowIso) {
       emitTelemetry("oe.feature.used", { "oe.feature": "approval_requested", "oe.outcome": "deduped" });
+      markApprovalGateRanThisTurn();
       return { id: prior.id, expiresAt: prior.expiresAt, deduped: true };
     }
   }
@@ -783,6 +790,7 @@ export async function requestApproval(
       const winner = await store.getPendingAction(input.org, row.id);
       if (winner !== null && winner.status === "pending" && winner.expiresAt > nowIso) {
         emitTelemetry("oe.feature.used", { "oe.feature": "approval_requested", "oe.outcome": "deduped" });
+        markApprovalGateRanThisTurn();
         return { id: winner.id, expiresAt: winner.expiresAt, deduped: true };
       }
       const fresh: PendingActionRow = { ...row, id: randomUUID() };
@@ -928,6 +936,7 @@ async function offerRoutinePermissionCard(
     }
     if (!hasApprovalCardPath(plan.platform ?? "")) return { clause: "" };
     const hadCardSignal = peekCardPostedThisTurn();
+    const hadGateRan = saveApprovalGateRan();
     const poster = cardPosterFor(plan.platform ?? "");
     let cardId: string | undefined;
     try {
@@ -940,6 +949,7 @@ async function offerRoutinePermissionCard(
       cardId = posted.id;
     } finally {
       if (!hadCardSignal) consumeCardPostedThisTurn();
+      restoreApprovalGateRan(hadGateRan);
     }
     await markRoutinePermissionAsked(
       offer.org,

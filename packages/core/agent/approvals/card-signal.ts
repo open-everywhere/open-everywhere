@@ -28,6 +28,51 @@ export function consumeCardPostedThisTurn(): boolean {
   }
 }
 
+// An approval gate can let an act through and post no NEW card: the approver chain auto-approves
+// the act, a routine's armed permission card resolves an unattended ask, or an identical card is
+// already pending. The card signal above stays false on those paths (it means "a card was
+// minted"), so this turn-scoped signal records them. The approval-claim
+// guard reads it, so a reply in that turn names the gate, not an unrelated standing write grant.
+// A gate that REFUSES the act (a deny, a withheld or failed card post) does not arm it.
+const gateRanSlot = defineState<string | null>("open-everywhere.approval-gate-ran-turn", () => null);
+
+export function markApprovalGateRanThisTurn(): void {
+  const turnId = readTurnClock()?.turnId ?? "";
+  if (turnId.length === 0) return;
+  try {
+    gateRanSlot.update(() => turnId);
+  } catch {
+  }
+}
+
+export function approvalGateRanThisTurn(): boolean {
+  const turnId = readTurnClock()?.turnId ?? "";
+  if (turnId.length === 0) return false;
+  try {
+    return gateRanSlot.get() === turnId;
+  } catch {
+    return false;
+  }
+}
+
+// The nested routine-permission propose (approvals/flow.ts) saves the slot before its own
+// requestApproval and restores it after, so its dedup does not arm the signal for a turn whose
+// outer act the gate then refuses.
+export function saveApprovalGateRan(): string | null {
+  try {
+    return gateRanSlot.get();
+  } catch {
+    return null;
+  }
+}
+
+export function restoreApprovalGateRan(saved: string | null): void {
+  try {
+    gateRanSlot.update(() => saved);
+  } catch {
+  }
+}
+
 export interface RoutineRunPermissionRefusal {
   readonly permission: string;
   readonly card: string | null;

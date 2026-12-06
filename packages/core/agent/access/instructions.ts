@@ -1,6 +1,19 @@
 import { workGrantedConnectors } from "./work-grant.js";
 import type { CredentialBoundDomain } from "./domain-credentials.js";
 import type { EffectiveAccess } from "./resolver.js";
+import { browserEgressHosts, type BrowserHostDeclaration } from "./browser-hosts.js";
+
+// The declared browser hosts that compileNetworkPolicy (access/egress.ts) opens on this scope's
+// firewall. A host the scope already reaches keeps its reachable-host rule there, so it is listed
+// once, under the reachable hosts. A credentialed row opens only when the scope holds that
+// connection.
+function armedBrowserHosts(access: EffectiveAccess): readonly BrowserHostDeclaration[] {
+  const reachable = new Set(access.reachableHosts.map((h) => h.host));
+  const connectionIds = new Set(access.connections.map((c) => c.id));
+  return browserEgressHosts().filter(
+    (r) => !reachable.has(r.host) && (r.credential === undefined || connectionIds.has(r.credential)),
+  );
+}
 
 export function assembleAccessInstructions(access: EffectiveAccess, domains: readonly (CredentialBoundDomain | undefined)[] = []): string | null {
   const parts: string[] = [];
@@ -21,6 +34,15 @@ export function assembleAccessInstructions(access: EffectiveAccess, domains: rea
       `- Hosts you can reach: ` +
         access.reachableHosts
           .map((h) => `\`${h.host}\`${h.viaConnection ? " (authenticated)" : ""}`)
+          .join(", "),
+    );
+  }
+  const browserHosts = armedBrowserHosts(access);
+  if (browserHosts.length > 0) {
+    caps.push(
+      `- Hosts the in-sandbox browser can open (the firewall admits only the listed HTTP verbs): ` +
+        browserHosts
+          .map((r) => `\`${r.host}\` (${r.methods.join(", ")}${r.credential !== undefined ? ", authenticated" : ""})`)
           .join(", "),
     );
   }
