@@ -12,6 +12,7 @@ own infrastructure, and every rule it follows is code in your repository.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 [![npm](https://img.shields.io/npm/v/@open-everywhere/core?label=npm&color=e8802c)](https://www.npmjs.com/package/@open-everywhere/core)
+[![Built on eve](https://img.shields.io/badge/Built_on-eve-black)](./docs/introduction/built-on-eve.md)
 
 **[What it does](#do-your-work-where-you-already-are)** · **[Your ground](#your-ground-end-to-end)** · **[Start](#start)** · **[Docs](./docs/README.md)**
 
