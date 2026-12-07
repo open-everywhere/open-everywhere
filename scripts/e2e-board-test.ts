@@ -12,7 +12,6 @@ import {
 } from "../packages/core/scripts/e2e/board.js";
 import {
   LAUNCH_RELEASE_SCOPE,
-  releasePhaseProblem,
   releaseScopeIndex,
   releaseScopeProblems,
 } from "../packages/core/scripts/e2e/release-scope.js";
@@ -40,8 +39,7 @@ const leg = (id: string, status: BoardLeg["status"], over: Partial<BoardLeg> = {
       problems.unknown.length === 0 &&
       problems.duplicate.length === 0 &&
       problems.invalidEquivalent.length === 0 &&
-      problems.invalidReason.length === 0 &&
-      problems.invalidPhase.length === 0,
+      problems.invalidReason.length === 0,
     "the launch policy classifies every real scenario exactly once and every named equivalent is itself required",
   );
   ok(LAUNCH_RELEASE_SCOPE.length === SCENARIOS.length, "the launch policy has one visible accounting row per roster leg");
@@ -79,19 +77,12 @@ const leg = (id: string, status: BoardLeg["status"], over: Partial<BoardLeg> = {
     "S8 is deferred only with both required launch-surface memory/isolation equivalents named",
   );
   ok(
-    index.get("S-DISCORD-GRANT")?.requirement === "REQUIRED" &&
-      index.get("S-DISCORD-GRANT")?.requiredPhase === "discord-grant-tapped" &&
-      index.get("S-DISCORD-GRANT")?.reason.includes("Discord owner") === true,
-    "grant.used to grant.notified remains REQUIRED and explicitly requires the human-tapped Discord phase",
-  );
-  const grantRow = index.get("S-DISCORD-GRANT")!;
-  ok(
-    releasePhaseProblem(grantRow, {})?.includes("E2E_DISCORD_GRANT_TAPPED=1") === true,
-    "an ordinary raising-phase S-DISCORD-GRANT run cannot satisfy the launch release",
+    index.get("S-GRANT-TAP-slack")?.requirement === "REQUIRED",
+    "grant.used to grant.notified stays REQUIRED: the Slack leg taps the owner's card with a signed click, so no person is needed (OPE-2878)",
   );
   ok(
-    releasePhaseProblem(grantRow, { E2E_DISCORD_GRANT_TAPPED: "1" }) === undefined,
-    "the tapped phase clears the release phase prerequisite so its grant.used/notified gates decide the row",
+    index.get("S-DISCORD-GRANT")?.requirement === "NON_LAUNCH" && index.get("S-DISCORD-GRANT")?.reason.includes("S-GRANT-TAP-slack") === true,
+    "the Discord grant leg is non-launch (the test instance runs no Discord relay) and names the leg that carries its row",
   );
 
   const missing = releaseScopeProblems(LAUNCH_RELEASE_SCOPE.filter((row) => row.id !== "J1"));
@@ -106,14 +97,6 @@ const leg = (id: string, status: BoardLeg["status"], over: Partial<BoardLeg> = {
     LAUNCH_RELEASE_SCOPE.map((row) => (row.id === "J1" ? { ...row, reason: " " } : row)),
   );
   ok(blankReason.invalidReason.join(",") === "J1", "an empty release-policy reason is refused");
-  const phaseOnNonLaunch = releaseScopeProblems(
-    LAUNCH_RELEASE_SCOPE.map((row) => (row.id === "J-DISC" ? { ...row, requiredPhase: "discord-grant-tapped" as const } : row)),
-  );
-  ok(phaseOnNonLaunch.invalidPhase.join(",") === "J-DISC:discord-grant-tapped", "a phase prerequisite cannot hide on a NON_LAUNCH row");
-  const phaseOnWrongRequired = releaseScopeProblems(
-    LAUNCH_RELEASE_SCOPE.map((row) => (row.id === "J1" ? { ...row, requiredPhase: "discord-grant-tapped" as const } : row)),
-  );
-  ok(phaseOnWrongRequired.invalidPhase.join(",") === "J1:discord-grant-tapped", "the Discord tap prerequisite cannot be copied onto an unrelated REQUIRED row");
 }
 
 {

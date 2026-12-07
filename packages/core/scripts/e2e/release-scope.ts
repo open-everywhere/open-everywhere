@@ -3,13 +3,11 @@ import { SCENARIOS, type Scenario } from "./scenarios.js";
 export const RELEASE_SCOPE_NAMES = ["launch"] as const;
 export type ReleaseScopeName = (typeof RELEASE_SCOPE_NAMES)[number];
 export type ReleaseRequirement = "REQUIRED" | "NON_LAUNCH";
-export type ReleasePhase = "discord-grant-tapped";
 
 export interface ReleaseScopeRow {
   readonly id: string;
   readonly requirement: ReleaseRequirement;
   readonly reason: string;
-  readonly requiredPhase?: ReleasePhase;
   readonly equivalents?: readonly string[];
 }
 
@@ -23,7 +21,7 @@ const REQUIRED_IDS = [
   "S9",
   "S10",
   "S-SPEND-DM-MASK",
-  "S-DISCORD-GRANT",
+  "S-GRANT-TAP-slack",
   "S-SPEND-REFUSAL-KEYS",
   "S11",
   "S13",
@@ -144,6 +142,7 @@ const NON_LAUNCH_ROWS: readonly ReleaseScopeRow[] = [
   { id: "S-PERSONAL-BROWSER", requirement: "NON_LAUNCH", reason: "The personal browser is off as shipped and needs a published browser image plus a box backend, which no launch fixture carries; the watch page, the take-over lock and the act card are proved at tier 2 with a fake box backend." },
   { id: "S-MEETING-NATIVE-RECAP", requirement: "NON_LAUNCH", reason: "Native recaps are off as shipped and need the org's platform credential stored, which no launch fixture carries; the read, the watch and the recap are proved at tier 2 with a fake platform reader, and the readers against recorded fixtures." },
   { id: "S-MEETING-RECAP", requirement: "NON_LAUNCH", reason: "Meetings are off as shipped and need a published bot image plus a box backend, which no launch fixture carries; the join and the recap are proved at tier 2 with a fake box backend." },
+  { id: "S-DISCORD-GRANT", requirement: "NON_LAUNCH", reason: "Its first phase starts with a Discord @mention, which reaches the agent only through an always-on relay, and the test instance runs none (OPE-2878). Its second phase also needs a person to tap the card. S-GRANT-TAP-slack carries the live grant.used to grant.notified row with a signed tap." },
   { id: "S-MEETING-DISCORD-VOICE", requirement: "NON_LAUNCH", reason: "Meetings are off as shipped, and a Discord voice meeting also needs a relay with voice.js and a box backend, which no launch fixture carries; the relay sync, the voice callback and the per-speaker labels are proved offline." },
   { id: "S-EMAIL-ROOM-REPLY", requirement: "NON_LAUNCH", reason: "Email needs a mailbox-service account with inboxes on a test domain the org controls, which no launch fixture carries; the unit packs drive the gate, the front and the reply spine offline." },
   { id: "S-EMAIL-DM-FORWARD", requirement: "NON_LAUNCH", reason: "Same fixture as S-EMAIL-ROOM-REPLY, plus a personal inbox and a principal declaring the sender's address." },
@@ -157,11 +156,7 @@ export const LAUNCH_RELEASE_SCOPE: readonly ReleaseScopeRow[] = [
   ...REQUIRED_IDS.map((id) => ({
     id,
     requirement: "REQUIRED" as const,
-    ...(id === "S-DISCORD-GRANT" ? { requiredPhase: "discord-grant-tapped" as const } : {}),
-    reason:
-      id === "S-DISCORD-GRANT"
-        ? "Shared grant.used to grant.notified behavior remains required; built-host coverage is supporting evidence, not deployed live proof. The existing live vehicle requires a Discord owner to tap its real grant card, then the tapped phase must prove grant.used and grant.notified in that retained session."
-        : "Launch-surface or shared-invariant acceptance required for this release.",
+    reason: "Launch-surface or shared-invariant acceptance required for this release.",
   })),
   ...NON_LAUNCH_ROWS,
 ];
@@ -172,7 +167,6 @@ export interface ReleaseScopeProblems {
   readonly duplicate: readonly string[];
   readonly invalidEquivalent: readonly string[];
   readonly invalidReason: readonly string[];
-  readonly invalidPhase: readonly string[];
 }
 
 export function releaseScopeProblems(
@@ -199,28 +193,7 @@ export function releaseScopeProblems(
       });
     }),
     invalidReason: rows.filter((row) => row.reason.trim().length === 0).map((row) => row.id),
-    invalidPhase: rows.flatMap((row) => {
-      const phase = (row as { readonly requiredPhase?: unknown }).requiredPhase;
-      if (phase === undefined) return [];
-      return row.id === "S-DISCORD-GRANT" && row.requirement === "REQUIRED" && phase === "discord-grant-tapped"
-        ? []
-        : [`${row.id}:${String(phase)}`];
-    }),
   };
-}
-
-export function releasePhaseProblem(
-  row: ReleaseScopeRow,
-  env: Readonly<Record<string, string | undefined>>,
-): string | undefined {
-  if (row.requiredPhase === "discord-grant-tapped" && env.E2E_DISCORD_GRANT_TAPPED !== "1") {
-    return (
-      "S-DISCORD-GRANT requires the human-tapped phase: first raise the Discord-owned grant card, " +
-      "have its Discord owner tap Approve, then re-run with E2E_DISCORD_GRANT_TAPPED=1 and the recorded thread. " +
-      "The ordinary raising phase proves only grant.asked; it cannot prove grant.used or grant.notified."
-    );
-  }
-  return undefined;
 }
 
 export function releaseScopeIndex(rows: readonly ReleaseScopeRow[] = LAUNCH_RELEASE_SCOPE): ReadonlyMap<string, ReleaseScopeRow> {

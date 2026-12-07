@@ -23,8 +23,8 @@ carries its own small bill (~$3–5/mo), and POSTs to Vercel, which serverless i
   stays: the guild, the channel, and the author. To read the content during a proof run, unset
   `OE_LOG_SHIP_URL` and watch the host's own logs.
 - **FORWARD** (`OE_INGEST_URL` set): HMAC-signs each message with `OE_RELAY_SECRET` and POSTs it to
-  the deploy's `/eve/v1/discord-gateway` ingestion channel. (That channel is the follow-on build —
-  until it exists, stay in PROOF mode.)
+  the deploy's `/eve/v1/discord-gateway` ingestion channel (`packages/providers/discord/agent/channels/discord-gateway.ts`).
+  Switch to FORWARD once a PROOF run shows non-empty message content.
 
 ## Voice meetings (OPE-2473)
 

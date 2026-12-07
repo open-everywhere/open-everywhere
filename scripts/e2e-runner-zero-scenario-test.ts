@@ -89,10 +89,14 @@ function run(env: Record<string, string>, timeout = RUN_TIMEOUT_MS): { code: num
 {
   const r = run({ E2E_RELEASE_SCOPE: "launch" });
   ok(r.code !== 0, `a canonical launch run with no capabilities exits NON-zero — got ${r.code}. Output:\n${r.out}`);
-  ok(r.out.includes("release scope=launch: 63 REQUIRED, 60 NON_LAUNCH"), "the canonical selector prints its reviewed accounting totals");
+  ok(r.out.includes("release scope=launch: 63 REQUIRED, 61 NON_LAUNCH"), "the canonical selector prints its reviewed accounting totals");
   ok(/\| J1 \| slack \| REQUIRED \| RED \|/.test(r.out), `a required missing Slack leg is RED — got:\n${r.out}`);
   ok(/\| S-SPEND-DM-MASK \| slack \| REQUIRED \| RED \|/.test(r.out), "a shared security row remains REQUIRED, and a leg that could not run scores RED on a LAUNCH surface (OPE-1914 re-vehicled this row onto Slack)");
-  ok(/\| S-DISCORD-GRANT \| discord \| REQUIRED \| RED \|/.test(r.out), "the unresolved live grant-used to grant-notified row remains REQUIRED despite its Discord vehicle");
+  ok(/\| S-GRANT-TAP-slack \| slack \| REQUIRED \| RED \|/.test(r.out), "the live grant-used to grant-notified row is REQUIRED on its Slack vehicle (OPE-2878)");
+  ok(
+    /\| S-DISCORD-GRANT \| discord \| NON_LAUNCH \| NOT_RUN \|/.test(r.out),
+    "the relay-dependent Discord grant leg stays visible as a reasoned NON_LAUNCH row (OPE-2878)",
+  );
   ok(
     /\| S-GITHUB-NOTION-REST \| cross \| REQUIRED \| RED \|/.test(r.out),
     "the GitHub-origin shared Notion REST workflow is an explicit required row, not only part of the aggregate count",
@@ -102,20 +106,9 @@ function run(env: Record<string, string>, timeout = RUN_TIMEOUT_MS): { code: num
       r.out.includes("no connector write that raises an op.connector card is reachable from a GitHub seat"),
     "the unsupported GitHub carded-write GAP stays visible as a reasoned pilot NON_LAUNCH row",
   );
-  ok(
-    r.out.includes("S-DISCORD-GRANT requires the human-tapped phase") && r.out.includes("E2E_DISCORD_GRANT_TAPPED=1"),
-    "an untapped raising phase is visibly RED and cannot masquerade as deployed grant.used/grant.notified evidence",
-  );
   ok(/\| J-DISC \| discord \| NON_LAUNCH \| NOT_RUN \|/.test(r.out), "a platform-only Discord row remains visible as NOT_RUN");
-  ok(r.out.includes("60 NOT RUN outside this release scope"), "the board headline preserves the complete non-launch count");
+  ok(r.out.includes("61 NOT RUN outside this release scope"), "the board headline preserves the complete non-launch count");
   ok(r.out.includes("required-not-green="), "the scoped verdict names every required row that failed to turn green");
-}
-
-{
-  const r = run({ E2E_RELEASE_SCOPE: "launch", E2E_DISCORD_GRANT_TAPPED: "1" });
-  ok(r.code !== 0, "a tapped release run without the Discord fixture remains nonzero");
-  ok(!r.out.includes("S-DISCORD-GRANT requires the human-tapped phase"), "the tapped pin clears the phase prerequisite");
-  ok(/\| S-DISCORD-GRANT \| discord \| REQUIRED \| RED \| cannot run —/.test(r.out), "the tapped row then reaches its ordinary missing-capability refusal");
 }
 
 {

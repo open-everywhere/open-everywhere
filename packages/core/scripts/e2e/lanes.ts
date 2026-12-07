@@ -180,6 +180,7 @@ export const LANE_DECLARATIONS: readonly LaneDeclaration[] = [
   { id: "S-ROUTINE-CONNECTOR-WRITE", parallel: "safe", resources: ["seat:e2e-unified", "seat:e2e-connector"] },
   { id: "S-DISCORD-GRANT", parallel: "safe", resources: ["seat:e2e-unified"] },
   { id: "S-DM-STOP-GRANT", parallel: "safe", resources: ["seat:e2e-unified", "seat:dm"] },
+  { id: "S-GRANT-TAP-slack", parallel: "safe", resources: ["seat:e2e-unified", "seat:dm"] },
   { id: "J-ENGAGED-slack", parallel: "safe", resources: ["seat:e2e-unified", "seat:engaged-slack"] },
   { id: "J-ENGAGED-discord", parallel: "safe", resources: ["seat:engaged-discord"] },
   { id: "J-ENGAGED-github", parallel: "safe", resources: ["seat:engaged-github"] },

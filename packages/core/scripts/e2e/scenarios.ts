@@ -63,11 +63,13 @@ import {
   refusedGrantAlreadyLive,
   refusedUnverifiedRequester,
   ownRoutineFenceRows,
+  platformOwnedAsks,
   routineIdsCreatedIn,
   splitFenceRows,
   unexpiredGrants,
   usesOfGrants,
 } from "./grant-fence-rows.js";
+import { grantCardActionId } from "../../agent/access/credential-grant-card.js";
 import { DEFAULT_GRANT_THREAD_SINK, readGrantThreadRecord, resolveGrantThread, writeGrantThreadRecord } from "./grant-thread-record.js";
 import {
   actingIdentityRead,
@@ -10554,6 +10556,165 @@ export const SCENARIOS: readonly Scenario[] = [
           }
         }
       }
+    },
+  },
+  {
+    id: "S-GRANT-TAP-slack",
+    title:
+      "OPE-2878: a credential-grant ask raised to a SLACK-owned account, approved with a signed tap on the owner's DM card, then used in the same thread — the live grant.used to grant.notified row",
+    requires: ["slack", "synthetic", "syntheticDm"],
+    surface: "slack",
+    suite: "core",
+    timeoutMs: 1_800_000,
+    judged: false,
+    run: async (ctx) => {
+      const auditRead = ctx.auditRead;
+      if (!auditRead) {
+        return ctx.fixtureMissing(
+          "S-GRANT-TAP-slack gates on the grant.asked, grant.granted, grant.used and grant.notified audit rows. Set E2E_TARGET_URL + E2E_CONTROL_READ_TOKEN to run it.",
+        );
+      }
+      const grantPageId = grantAskPageId();
+      if (grantPageId === undefined) ctx.skip(grantAskPageSkipReason());
+      const dm = ctx.dm!;
+      const slack = ctx.slack!;
+      const synthetic = ctx.synthetic!;
+      await fenceDmSeat(ctx, "S-GRANT-TAP-slack");
+      const { userId, teamId } = await slack.identity();
+      const token = factToken("sgrant");
+      const sinceIso = await presenceSince(ctx, "sinceIso", 5_000);
+      const runMark = await auditStoreMark(ctx, "S-GRANT-TAP-slack");
+      type GrantAskDetail = { readonly askId?: unknown; readonly scopeKey?: unknown; readonly domainScopeKey?: unknown; readonly connector?: unknown; readonly gate?: unknown };
+
+      // PHASE 1 — RAISE. The driver asks the agent to borrow from the driver's OWN Notion account, so
+      // the owner's card lands in the 1:1 DM this pack already reads. This replaces S-DISCORD-GRANT as
+      // the live vehicle: the test instance runs no Discord relay (OPE-2878).
+      const asked = await slack.post(slack.mention(grantAskText(`<@${userId}>`, grantPageId!, `e2e slack grant-tap fixture, ref ${token}`)));
+      const reply = await slack.awaitThreadReply(asked.ts, { timeoutMs: REPLY_WAIT, skip: (m) => isPendingWorkHandoff(m.text) });
+      ctx.gate(reply.text.trim().length > 0, "S-GRANT-TAP-slack: the grant ask drew a bot reply (the turn ran end-to-end)");
+      ctx.log(`S-GRANT-TAP-slack: reply — "${reply.text.replace(/\s+/g, " ").trim().slice(0, 220)}"`);
+
+      const runRows = async (action: string) => rowsAboveStoreMark(await auditRead({ sinceIso: storeMarkPageSince(), actions: [action] }), runMark);
+      const asks =
+        (await pollOptional(
+          async () => {
+            const rows = platformOwnedAsks(await runRows("grant.asked"), "slack");
+            return rows.length > 0 ? rows : undefined;
+          },
+          { timeoutMs: grantRowWaitMs(reply.text), what: "S-GRANT-TAP-slack: a Slack-owned grant.asked row in this run's window" },
+        )) ?? [];
+      if (asks.length === 0) {
+        const refused = await runRows("grant.refused");
+        ctx.skip(
+          `no Slack-owned grant.asked row in this run's window (${refused.length} grant.refused row(s), gates ${JSON.stringify(refused.map((e) => ((e.detail ?? {}) as GrantAskDetail).gate))}). A grant_already_live gate means an earlier grant for this owner, tool and page is still live, and ask_already_pending means an earlier card is still unanswered: both clear on their own (a once grant within 1 h, a pending ask within 30 min). With no refusal, either the room's domain does not declare \`credentialGrants\` for notion, or the model never reached for the tool. The reply text cannot tell those fixture states apart, so none is scored as a product red here.`,
+        );
+      }
+      if (asks.length !== 1) {
+        ctx.skip(`this run minted ${asks.length} Slack-owned grant.asked rows; the harness will not guess which card to tap. Re-run in a quiet window.`);
+      }
+      const askDetail = (asks[0]!.detail ?? {}) as GrantAskDetail;
+      ctx.gate(
+        askDetail.connector === "notion",
+        `🔴 (hard): the Slack-owned ask names the one connector this tree lends (notion) — another connector means CREDENTIAL_GRANT_ROLES was widened without this leg being re-derived (${JSON.stringify(askDetail.connector)})`,
+      );
+      const askId = typeof askDetail.askId === "string" && askDetail.askId.length > 0 ? askDetail.askId : ctx.skip("the grant.asked row carries no askId, so no card can be matched to it");
+      const scopeKeys = [askDetail.scopeKey, askDetail.domainScopeKey].filter((k): k is string => typeof k === "string" && k.length > 0);
+
+      // PHASE 2 — TAP. Slack signs an interaction with the app's signing secret, which this harness
+      // holds, so the owner's Approve is a signed synthetic click on the real card. The leg answers
+      // "once": a once grant burns on its first use, so nothing stays live for the next grant leg.
+      // A session grant would stay live for 12 h across the unified seat's whole domain session, and
+      // S-DM-STOP-GRANT's next ask on the same owner, tool and page would be refused grant_already_live.
+      const onceAction = grantCardActionId(askId, "once");
+      const card = await pollOptional(
+        async () => (await dm.history(asked.ts)).find((m) => dm.isBotMessage(m) && (m.actions ?? []).some((a) => a.actionId === onceAction)),
+        { timeoutMs: AUDIT_ROW_WAIT, what: `the owner's DM grant card carrying ${onceAction}` },
+      );
+      ctx.gate(card !== undefined, `🔴 (hard): the grant card reached the OWNER's DM — a bot message with the "${onceAction}" button`);
+      const button = (card!.actions ?? []).find((a) => a.actionId === onceAction)!;
+      const clicked = await synthetic.clickBlockAction({
+        actionId: onceAction,
+        ...(button.blockId ? { blockId: button.blockId } : {}),
+        ...(button.value !== undefined ? { value: button.value } : {}),
+        ...(button.text ? { buttonText: button.text } : {}),
+        userId,
+        teamId,
+        channelId: dm.channelId,
+        messageTs: card!.ts,
+      });
+      ctx.gate(clicked.status === 200, `S-GRANT-TAP-slack: the signed Approve click is acknowledged (${clicked.label}, HTTP ${clicked.status})`);
+      const granted =
+        (await pollOptional(
+          async () => {
+            const rows = grantsForExactAsk(await auditRead({ sinceIso, actions: ["grant.granted"] }), askId, scopeKeys);
+            return rows.length > 0 ? rows : undefined;
+          },
+          { timeoutMs: AUDIT_ROW_WAIT, what: `a grant.granted row answering ask ${askId}` },
+        )) ?? [];
+      if (granted.length === 0) {
+        // Name the real cause: the click row records what the resolver settled (consent_required, a
+        // clicker who is not the owner, an expired ask), which "the door did not reach" would hide.
+        const clicks = (await auditRead({ sinceIso, actions: ["grant.card_click"] })).filter(
+          (e) => ((e.detail ?? {}) as { askId?: unknown }).askId === askId,
+        );
+        const outcomes = clicks.map((e) => {
+          const d = (e.detail ?? {}) as { answer?: unknown; outcome?: unknown };
+          return `${String(d.answer)}→${String(d.outcome)}`;
+        });
+        ctx.gate(
+          false,
+          `🔴 (hard): the tap minted a grant — a grant.granted row answering ask ${askId}. None found. ${
+            clicks.length === 0
+              ? "No grant.card_click row names this ask either, so the Slack grant-click door did not reach core's resolver."
+              : `The click reached the resolver and settled ${outcomes.join(", ")} — that outcome, not the door, is the cause.`
+          }`,
+        );
+      }
+      const grantIds = grantIdsOf(unexpiredGrants(granted, Date.now()));
+      ctx.gate(grantIds.length > 0, "🔴 (hard): the grant.granted row names a live grantId — every gate below is keyed on it");
+
+      // PHASE 3 — USE, in the asking thread. The once grant burns on this first use.
+      const useToken = factToken("sgrantuse");
+      const useAsk = await slack.post(
+        slack.mention(`Now use the Notion tool that was lent to this conversation to read that page, and tell me what you got. Reference ${useToken} in your answer.`),
+        asked.ts,
+      );
+      const useReply = await slack.awaitThreadReply(asked.ts, {
+        afterTs: useAsk.ts,
+        timeoutMs: GRANTED_CALL_WAIT_MS,
+        skip: (m) => grantedCallReplySkip({ content: m.text }),
+      });
+      ctx.gate(useReply.text.trim().length > 0, "S-GRANT-TAP-slack: the granted-call ask drew a bot reply");
+      const used =
+        (await pollOptional(
+          async () => {
+            const rows = usesOfGrants(await auditRead({ sinceIso, actions: ["grant.used"] }), grantIds);
+            return rows.length > 0 ? rows : undefined;
+          },
+          { timeoutMs: GRANTED_CALL_WAIT_MS, what: `a grant.used row naming grant ${grantIds.join(", ")}` },
+        )) ?? [];
+      ctx.gate(
+        used.length > 0,
+        `🔴 (hard): the granted tool was actually CALLED — a grant.used row naming grant ${grantIds.join(", ")} (found ${used.length}). Without one the notice gate below would assert over a call that never happened.`,
+      );
+      let noticeRows: Awaited<ReturnType<typeof auditRead>> = [];
+      const notified =
+        (await pollOptional(
+          async () => {
+            noticeRows = await auditRead({ sinceIso, actions: ["grant.notified"] });
+            const rows = grantIds.flatMap((id) => noticesForGrant(noticeRows, id));
+            return rows.length > 0 ? rows : undefined;
+          },
+          { timeoutMs: GRANT_NOTICE_WAIT_MS, what: `a grant.notified row naming grant ${grantIds.join(", ")}` },
+        )) ?? [];
+      ctx.gate(
+        notified.length > 0,
+        `🔴 (hard): the OWNER WAS TOLD their credential was spent — a grant.notified row for grant ${grantIds.join(", ")} (found ${notified.length} of ${noticeRows.length} notice row(s) read). The row is claimed once per grant, so a grant.used with no grant.notified is an owner who was never told.`,
+      );
+      ctx.gate(
+        allNoticesDelivered(notified, "slack"),
+        `🔴 (hard): every notice row for this grant records outcome "sent" AND ownerPlatform "slack" — a "failed" outcome means the DM arm threw and the owner was NOT told (${JSON.stringify(notified.map((e) => e.detail))})`,
+      );
     },
   },
   {

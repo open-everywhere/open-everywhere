@@ -392,8 +392,8 @@ export const CHANGED_RELEVANT_MAP: readonly ChangedRelevantArea[] = [
       "packages/core/agent/access/credential-grant-card.ts",
       "packages/core/agent/access/credential-grant-notice.ts",
     ],
-    scenarios: ["S-DM-STOP-GRANT", "S-DISCORD-GRANT"],
-    why: "S-DM-STOP-GRANT (OPE-1855) is the only leg that drives a person's own DM stop against a SECOND plane — it sets the stop by inference in a real 1:1 DM, then raises a credential-grant ask naming that same person as the owner, and gates on the dm.refused row rather than on any reply. It is the live half of the one-road rule the deterministic test:proactive-dm-road leg pins offline. S-DISCORD-GRANT rides beside it as the NEGATIVE control the stop leg cannot give: it proves the grant card and the first-use notice still reach an owner who has NOT stopped, so a road change that refused everything would red there rather than pass here.",
+    scenarios: ["S-DM-STOP-GRANT", "S-GRANT-TAP-slack", "S-DISCORD-GRANT"],
+    why: "S-DM-STOP-GRANT (OPE-1855) is the only leg that drives a person's own DM stop against a SECOND plane — it sets the stop by inference in a real 1:1 DM, then raises a credential-grant ask naming that same person as the owner, and gates on the dm.refused row rather than on any reply. It is the live half of the one-road rule the deterministic test:proactive-dm-road leg pins offline. S-GRANT-TAP-slack (OPE-2878) rides beside it as the NEGATIVE control the stop leg cannot give: it taps the grant card of an owner who has NOT stopped and proves grant.used to grant.notified live, so a road change that refused everything would red there rather than pass here. S-DISCORD-GRANT is the Discord twin; it is NON_LAUNCH because it needs a running Discord relay.",
   },
   {
     area: "aws-tool",

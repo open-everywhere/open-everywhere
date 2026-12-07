@@ -235,12 +235,13 @@ export const CONSEQUENTIAL_AUDIT_ACTIONS: readonly AuditActionDeclaration[] = [
   {
     action: "grant.card_click",
     fields: ["askId", "clicker", "answer", "outcome"],
-    proves: "a human answered a credential-grant card, and what the click actually settled",    notExercised:
-      "RED-until-leg: S-DISCORD-GRANT phase 2 — the human tap the harness cannot forge. The leg already records what the tap would unlock; this is the row it would assert.",
-   },
+    proves: "a human answered a credential-grant card, and what the click actually settled",
+    notExercised:
+      "RED-until-leg: S-GRANT-TAP-slack — its signed tap on the owner's Slack card writes this row. Stated until that leg's first live board, so the census does not red before it runs (OPE-2878).",
+  },
   { action: "grant.asked", fields: ["askId"], proves: "the agent asked for a credential grant rather than assuming one" },
   { action: "grant.granted", fields: ["askId"], proves: "a grant was given, so later reaches are attributable to that consent" },
-  { action: "grant.declined", fields: ["askId"], proves: "a grant was refused — the row a later reach must not exist beside", notExercised: "RED-until-leg: S-DISCORD-GRANT — the leg drives the ask and the grant; a DECLINED card needs the same human tap answering no." },
+  { action: "grant.declined", fields: ["askId"], proves: "a grant was refused — the row a later reach must not exist beside", notExercised: "RED-until-leg: no leg answers a grant card no. S-GRANT-TAP-slack's signed tap answers \"once\"; the same tap on Decline would write this row." },
   { action: "grant.expired", fields: ["askId"], proves: "a grant lapsed rather than being revoked, which is a different fact", notExercised: "a grant must LAPSE rather than be revoked, which costs its full lifetime in wall clock." },
   { action: "grant.revoked", fields: ["askId"], proves: "a grant was withdrawn by a person", notExercised: "needs an operator revocation through the control plane; the pack holds a read token only." },
   { action: "grant.refused", fields: [], proves: "the plane refused to use a grant it holds, and why" },
@@ -248,9 +249,10 @@ export const CONSEQUENTIAL_AUDIT_ACTIONS: readonly AuditActionDeclaration[] = [
   {
     action: "grant.undisclosed",
     fields: [],
-    proves: "the agent reached with a grant it had not disclosed — the row that makes an undisclosed reach visible",    notExercised:
-      "RED-until-leg: S-DISCORD-GRANT — the undisclosed-reach row. It fires only when the agent reaches with a grant it has not disclosed, which no leg stages.",
-   },
+    proves: "the agent reached with a grant it had not disclosed — the row that makes an undisclosed reach visible",
+    notExercised:
+      "RED-until-leg: no leg stages it. The undisclosed-reach row fires only when the agent reaches with a grant it has not disclosed.",
+  },
   { action: "grant.notified", fields: [], proves: "the grant's owner was told their credential was used" },
 
   {

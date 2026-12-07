@@ -67,7 +67,6 @@ import { laneDeclarationIndex, laneDeclarationProblems, renderLaneDeclarationPro
 import { execFileSync } from "node:child_process";
 import {
   RELEASE_SCOPE_NAMES,
-  releasePhaseProblem,
   releaseScopeIndex,
   releaseScopeProblems,
   releaseScopeRows,
@@ -306,14 +305,13 @@ async function main(): Promise<void> {
       problems.unknown.length ||
       problems.duplicate.length ||
       problems.invalidEquivalent.length ||
-      problems.invalidReason.length ||
-      problems.invalidPhase.length
+      problems.invalidReason.length
     ) {
       console.error(
         `✗ E2E_RELEASE_SCOPE=${releaseScope} does not classify the scenario roster exactly once — ` +
           `missing=${problems.missing.join(",") || "none"}; unknown=${problems.unknown.join(",") || "none"}; ` +
           `duplicate=${problems.duplicate.join(",") || "none"}; invalid-equivalent=${problems.invalidEquivalent.join(",") || "none"}; ` +
-          `invalid-reason=${problems.invalidReason.join(",") || "none"}; invalid-phase=${problems.invalidPhase.join(",") || "none"}`,
+          `invalid-reason=${problems.invalidReason.join(",") || "none"}`,
       );
       await exitAfterFlush(1);
     }
@@ -465,13 +463,6 @@ async function main(): Promise<void> {
       notRun++;
       recordBoard(scenario, { status: "NOT_RUN", reason: releaseRow.reason });
       console.log(`○ ${scenario.id} ${scenario.title}: NOT RUN — ${releaseRow.reason}`);
-      continue;
-    }
-    const phaseProblem = releaseRow ? releasePhaseProblem(releaseRow, process.env) : undefined;
-    if (phaseProblem !== undefined) {
-      failed++;
-      recordBoard(scenario, { status: "RED", reason: `required phase unavailable — ${phaseProblem}` });
-      console.error(`✗ ${scenario.id} ${scenario.title}: REQUIRED PHASE UNAVAILABLE — ${phaseProblem}`);
       continue;
     }
     if (only.size > 0 && !only.has(scenario.id.toUpperCase())) {

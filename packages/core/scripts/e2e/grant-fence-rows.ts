@@ -117,8 +117,12 @@ export function ownerPlatformOf(e: AuditWireEntry): string | undefined {
   return head !== undefined && head.length > 0 && head.length < owner.length ? head : undefined;
 }
 
+export function platformOwnedAsks(rows: readonly AuditWireEntry[], platform: string): readonly AuditWireEntry[] {
+  return rows.filter((e) => e.action === "grant.asked" && ownerPlatformOf(e) === platform);
+}
+
 export function discordOwnedAsks(rows: readonly AuditWireEntry[]): readonly AuditWireEntry[] {
-  return rows.filter((e) => e.action === "grant.asked" && ownerPlatformOf(e) === "discord");
+  return platformOwnedAsks(rows, "discord");
 }
 
 export function discordWakeSessionIds(rows: readonly AuditWireEntry[], messageId: string, channelId: string): readonly string[] {

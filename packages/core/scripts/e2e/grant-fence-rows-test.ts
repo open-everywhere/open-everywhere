@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { AuditWireEntry } from "./audit-read.js";
-import { currentDomainScopeKey, fenceRowRoutineId, isSessionGrantRow, ownRoutineFenceRows, routineIdsCreatedIn, splitFenceRows } from "./grant-fence-rows.js";
+import { currentDomainScopeKey, discordOwnedAsks, fenceRowRoutineId, isSessionGrantRow, platformOwnedAsks, ownRoutineFenceRows, routineIdsCreatedIn, splitFenceRows } from "./grant-fence-rows.js";
 import { isLeftoverConnectorWriteRoutine } from "./routine-connector-fixture.js";
 
 const SESSION = "wrun_session_this_run";
@@ -80,4 +80,18 @@ console.log("grant-fence-rows-test: isSessionGrantRow — 11 assertions passed")
   assert.equal(isLeftoverConnectorWriteRoutine({ ...leftover, status: "disabled" }), false, "a routine that is not active is not touched");
   assert.equal(isLeftoverConnectorWriteRoutine({ ...leftover, prompt: "token xrcwa-4123x" }), false);
   console.log("grant-fence-rows-test: own-routine attribution — 17 assertions passed");
+}
+
+{
+  // OPE-2878 — S-GRANT-TAP-slack picks its ask by the OWNER's platform, the head of the owner principal key.
+  const slackAsk = row("grant.asked", { connector: "notion", owner: "slack/T1/U1", scopeKey: SESSION });
+  const discordAsk = row("grant.asked", { connector: "notion", owner: "discord/1234", scopeKey: SESSION });
+  const bareOwner = row("grant.asked", { connector: "notion", owner: "slack", scopeKey: SESSION });
+  const slackGrant = row("grant.granted", { owner: "slack/T1/U1", scopeKey: SESSION });
+  const rows = [slackAsk, discordAsk, bareOwner, slackGrant];
+  assert.deepEqual(platformOwnedAsks(rows, "slack"), [slackAsk], "only a grant.asked row whose owner key starts with the platform counts");
+  assert.deepEqual(platformOwnedAsks(rows, "discord"), [discordAsk]);
+  assert.deepEqual(discordOwnedAsks(rows), platformOwnedAsks(rows, "discord"), "the Discord filter is the platform filter");
+  assert.deepEqual(platformOwnedAsks(rows, "teams"), [], "a platform with no ask yields nothing");
+  console.log("grant-fence-rows-test: platform-owned asks — 4 assertions passed");
 }
