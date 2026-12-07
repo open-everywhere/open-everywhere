@@ -35,6 +35,7 @@ import { noteTurnCloseoutRefusal } from "../model/turn-closeout.js";
 import { auditToolAction } from "../audit/tool-action.js";
 import { auditSilencesEnabled } from "../audit/audit.js";
 import { currentTurnAddressed, currentTurnId, currentWakeId, currentWindowToken, deploymentOrg, type BindableContext } from "../identity/binding.js";
+import { carriesNonRequesterStamp } from "../identity/non-requester.js";
 import { readWindowRing } from "../channels/session-tail-record.js";
 import { answeredRepeatOnRing } from "../channels/session-tail.js";
 
@@ -64,6 +65,11 @@ export type WorkDeclineInput = {
   readonly postedThisTurn: boolean;
   // Every message in a DM is to the agent, so a DM job is always asked for.
   readonly dmSeat: boolean;
+  // A person's own message that addressed the agent is an ask. A wrong silence on it must not also
+  // silence the job's result, or the person who asked gets no reply at all (J2 on ship #270). An
+  // internal dispatch (a work result, a seat wake, a task brief, a redrive) is never a person's address.
+  // See `addressedByPerson` for what the guard reads.
+  readonly addressed: boolean;
   // On a work-result turn, the request whose result this turn answers. A follow-up job forwarded
   // here is declined only when that request was itself declined.
   readonly resultRequest: string | undefined;
@@ -78,13 +84,14 @@ type WorkDeclineDeps = {
 
 const WORK_DECLINE_DEPS: WorkDeclineDeps = { remember: rememberWorkDeclined, declined: workDeclined, store: getOperationalStore, org: deploymentOrg };
 
-// Records as declined each job this turn forwarded from `wakeId` itself. Three guards keep the relay:
-// a post in this turn, a DM seat, and a result turn whose own job was asked for. A promise made in a
-// later turn cannot undo a decline. Only the unasked note's wording lets the seat act on one.
+// Records as declined each job this turn forwarded from `wakeId` itself. Four guards keep the relay:
+// a post in this turn, a DM seat, a person's message that addressed the agent, and a result turn
+// whose own job was asked for. A promise made in a later turn cannot undo a decline. Only the unasked note's
+// wording lets the seat act on one.
 export async function declineWorkForwardedOnWake(input: WorkDeclineInput, deps: WorkDeclineDeps = WORK_DECLINE_DEPS): Promise<readonly string[]> {
   if (!NO_REPLY_DECLINES_WORK.has(input.reason)) return [];
   if (input.wakeId === undefined || input.wakeId.length === 0) return [];
-  if (input.postedThisTurn || input.dmSeat) return [];
+  if (input.postedThisTurn || input.dmSeat || input.addressed) return [];
   const requestIds = pendingDelegationsParentedTo(input.turnId, input.wakeId)
     .map((task) => workRequestIdOfLedger(task))
     .filter((id): id is string => id !== undefined);
@@ -101,6 +108,15 @@ function dmSeatTurn(ctx: BindableContext): boolean {
   const continuation = (ctx as { channel?: { continuationToken?: unknown } }).channel?.continuationToken;
   // Any window anchored to a DM counts: the anchor seat and the thread, task and work windows under it.
   return [continuation, currentWindowToken(ctx)].some((token) => dmAnchorSurfaceForToken(token) !== undefined || isDmSeatToken(token));
+}
+
+// A turn counts as a person's address only when it is addressed and carries no non-requester stamp.
+// That stamp marks the internal dispatches that arrive as `direct-mention` (a work result, a task
+// brief, a seat wake, a redrive). It also marks a person's email that quotes earlier mail, so that
+// email keeps the old rule. A work-request wake has no stamp, but its session forwards no `work` job.
+function addressedByPerson(ctx: BindableContext): boolean {
+  const attrs = (ctx as { session?: { auth?: { current?: { attributes?: Record<string, unknown> } } } }).session?.auth?.current?.attributes;
+  return !carriesNonRequesterStamp(attrs) && currentTurnAddressed(ctx);
 }
 
 function workResultRequestOf(ctx: BindableContext): string | undefined {
@@ -251,6 +267,7 @@ export default defineTool({
       reason: input.reason,
       postedThisTurn: postedThisTurn(turnIdForDecline),
       dmSeat: dmSeatTurn(ctx as BindableContext),
+      addressed: addressedByPerson(ctx as BindableContext),
       resultRequest: workResultRequestOf(ctx as BindableContext),
     }).catch(() => []);
     await auditToolAction(ctx, "reply.no_reply_observed", {

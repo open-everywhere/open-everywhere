@@ -217,6 +217,8 @@ console.log("§7 `no_reply` on the wake that forwarded a job records the job as 
     readonly windowToken?: string;
     readonly continuationToken?: string;
     readonly resultRequest?: string;
+    readonly addressed?: string;
+    readonly nonRequester?: string;
   };
   const seatTurn = (sessionId: string, turnId: string, REQ: string, o: SeatTurn = {}) =>
     inSession(async () => {
@@ -225,7 +227,11 @@ console.log("§7 `no_reply` on the wake that forwarded a job records the job as 
       const ctx = resultCtx(sessionId, turnId, {
         oe_wake_id: DISPATCH_WAKE,
         ...(o.windowToken !== undefined ? { oe_window_token: o.windowToken } : {}),
-        ...(o.resultRequest !== undefined ? { [work.OE_WORK_RESULT_ATTR]: o.resultRequest } : {}),
+        // A result wake arrives as production delivers it (`dispatchWorkResult`): stamped
+        // `direct-mention` AND `work-result`, so the addressed guard must not read it as a person.
+        ...(o.resultRequest !== undefined ? { [work.OE_WORK_RESULT_ATTR]: o.resultRequest, oe_addressing: "direct-mention", oe_non_requester: "work-result" } : {}),
+        ...(o.addressed !== undefined ? { oe_addressing: o.addressed } : {}),
+        ...(o.nonRequester !== undefined ? { oe_non_requester: o.nonRequester } : {}),
       });
       if (o.continuationToken !== undefined) ctx.channel.continuationToken = `unified:${o.continuationToken}`;
       return noReply.execute({ reason: o.reason ?? "nothing_to_add" }, ctx).then(
@@ -257,6 +263,12 @@ console.log("§7 `no_reply` on the wake that forwarded a job records the job as 
   const dmThread = formatWindowToken({ domain: dmAnchorDomain("slack/T2872/D2872"), windowId: threadSeatWindowId("slack_T2872_D2872", "2872.1"), generation: 1 });
   ok(await seatTurn("sess-2872-g3", "turn-2872-g3", "req-2872-dm-thread", { continuationToken: dmThread }), "§7: …a silence in a thread seat inside a DM is accepted");
   eq(await work.workDeclined(store, ORG, "req-2872-dm-thread"), false, "🔴 §7: …and a thread seat inside a DM declines nothing either");
+  ok(await seatTurn("sess-2872-j", "turn-2872-j", "req-2872-addressed", { addressed: "direct-mention" }), "§7: …a silence on a message that addressed the agent is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-addressed"), false, "🔴 §7: a message that addressed the agent is an ask, so its silence declines nothing (J2, ship #270)");
+  ok(await seatTurn("sess-2872-k", "turn-2872-k", "req-2872-ambient", { addressed: "ambient" }), "§7: …a silence on an ambient message is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-ambient"), true, "🔴 §7 CONTROL: an ambient message's silence still declines the job (J-NOT)");
+  ok(await seatTurn("sess-2872-l", "turn-2872-l", "req-2872-internal", { addressed: "direct-mention", nonRequester: "seat-wake" }), "§7: …a silence on an internal `direct-mention` dispatch is accepted");
+  eq(await work.workDeclined(store, ORG, "req-2872-internal"), true, "🔴 §7 CONTROL: an internal dispatch stamped `direct-mention` is not a person's address, so its silence still declines");
   ok(await seatTurn("sess-2872-h", "turn-2872-h", "req-2872-follow-asked", { resultRequest: "req-2872-parent-asked" }), "§7: …a silence on a result turn is accepted");
   eq(await work.workDeclined(store, ORG, "req-2872-follow-asked"), false, "🔴 §7: a follow-up forwarded on the result turn of an ASKED job is never declined");
   await work.rememberWorkDeclined(store, ORG, "req-2872-parent-quiet", at);

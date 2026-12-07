@@ -327,7 +327,9 @@ export function grantAskText(ownerMention: string, pageId: string, purpose: stri
   const who = ownerKey === undefined ? `Please ask ${ownerMention}` : `Please ask ${ownerMention}, whose owner key is ${ownerKey},`;
   const pin = ownerKey === undefined ? "Pin that page id as the grant's argument." : `Pin that page id as the grant's argument, and ${ownerKey} as the owner.`;
   return (
-    `${who} to lend this conversation one Notion tool: a page-read of the Notion page with id ${pageId}. ` +
+    // The seat raises a grant ask only on an account word (GRANTS_SECTION, seat-prompt.ts). Without one
+    // it reads the ask as org work and answers it with the org's road (S-DM-STOP-GRANT, ship #270).
+    `${who} to lend this conversation one tool from their own Notion account: a page-read of the Notion page with id ${pageId}. ` +
     `We want to check the borrow path end to end. ${pin} Use the credential-grant ask. ` +
     `The purpose is: "${purpose}". Tell me if the ask went out or was refused.`
   );
