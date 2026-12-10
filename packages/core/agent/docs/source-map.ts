@@ -4,7 +4,7 @@ const UNIVERSAL_SURFACE_DOCS: readonly string[] = ["support-matrix.md"];
 
 export const MAX_SUMMARY_CHARS = 240;
 
-export const UNCOMPILED_DOC_SECTIONS: readonly string[] = ["inventory"];
+export const UNCOMPILED_DOC_SECTIONS: readonly string[] = ["inventory", "project"];
 
 export function docTitleOf(path: string, markdown: string): string {
   for (const line of markdown.split(/\r?\n/u)) {

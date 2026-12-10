@@ -107,18 +107,6 @@ workspace where you can add an app. See the [quick start](./docs/introduction/qu
 <img src="./docs/assets/readme/fig-setup.webp" width="880" alt="A coding agent sets up Open Everywhere in a terminal, and the setup check passes all nine steps against the live deployment">
 </picture>
 
-## Built by one engineer and a fleet of agents
-
-[Tommy Long](https://tommylong.com) built Open Everywhere in five months, from an empty repository
-to a public release, by directing a fleet of AI coding agents. By 1 December 2026 that came to 3,527
-commits and 1,363 pull requests. Every pull request is reviewed and proved before it lands, and
-end-to-end tests drive real Slack, Notion and GitHub before every release.
-
-- **33 minutes** is the median time from a pull request opening to its merge.
-- **1,032** pull requests were written by cloud agents.
-- **79%** of commits were co-written with Claude.
-- **1.2 lines of tests** back every line of product.
-
 ## How it works
 
 - **One identity across six platforms.** Every message resolves to one identity model, and a lint
@@ -204,8 +192,13 @@ Open Everywhere is **pre-1.0**, and a minor release can break you. The packages 
 answers through its always-on Gateway relay.
 Cloudflare, AWS, Azure and GCP hosting, and source control other than GitHub, are not built.
 
-One person maintains Open Everywhere. Issues and pull requests are read, but there is no promised
-response time, roadmap or support.
+Every code change is reviewed and proved before it lands: typecheck, unit tests, build and
+integration tests run on its exact head. Before every release, end-to-end tests drive real Slack,
+Notion and GitHub on a live deployment.
+
+One person maintains Open Everywhere, directing a fleet of AI coding agents
+([how it was built](./docs/project/how-it-was-built.md)). Issues and pull requests are read, but
+there is no promised response time, roadmap or support.
 
 ## Contributing
 
