@@ -35,13 +35,16 @@ It comes ready for Slack, Microsoft Teams, Discord, Notion, GitHub and Linear. T
 starting set. It connects to any other system with an MCP server, and adding one is a single pull
 request.
 
-With the shared conversation turned on, one question can move between apps and stay one
-conversation. Here a question asked in Slack is settled in a Notion comment, and the answer comes
-back to the same Slack channel.
+Each team can have one shared conversation across all of its rooms: its channels, its specs in
+Notion and its pull requests in GitHub. What is said in one room is known in all of them, so nobody
+has to repeat a decision or pass it on. The team chooses which rooms share it. Here Halyard's
+payments team settles a refund rule in #payments, on the spec and in a pull request. That afternoon
+someone from support asks in #ask-payments, and the agent answers with the rule the team agreed
+that morning.
 
 <picture>
 <source media="(max-width: 600px)" srcset="./docs/assets/readme/fig-conversation-phone.webp">
-<img src="./docs/assets/readme/fig-conversation.webp" width="880" alt="A question asked in Slack is settled in a Notion comment on the spec, and the answer comes back to the same Slack channel">
+<img src="./docs/assets/readme/fig-conversation.webp" width="880" alt="Four rooms of Halyard's payments team share one conversation. In #payments, Maya asks for finance sign-off on refunds over £500. On the Notion spec, Tomás decides the limit counts per order. On pull request #219, the agent tells Kofi why. In #ask-payments, the agent tells support that two £300 refunds still need sign-off">
 </picture>
 
 ## It improves itself, and you can read every rule
