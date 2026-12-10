@@ -65,7 +65,7 @@ export async function runCover(binding: SurfaceBinding, cmd: Extract<CoverComman
       const r = await turnCoverOff(where, "command", now.toISOString());
       if (!r.wasOn) return "Cover was already off. Nothing changed.";
       return r.questions > 0
-        ? `Cover is off. I'll send you a recap of the ${r.questions} question${r.questions === 1 ? "" : "s"} I covered in your DM within a few minutes.`
+        ? `Cover is off. I'll send you a recap of the ${r.questions} question${r.questions === 1 ? "" : "s"} I covered in your DM in about 10 minutes.`
         : "Cover is off. Nobody asked for you while it was on.";
     }
     if (binding.mode !== "dm") return `Turn cover on from your direct message with me, so it stays your own choice. \`${oeSlash("cover off")}\` works anywhere.`;

@@ -939,7 +939,7 @@ export const CONSEQUENTIAL_AUDIT_ACTIONS: readonly AuditActionDeclaration[] = [
     action: "cover.recap",
     fields: ["questions", "leftOut", "sent"],
     proves: "the recap of a person's cover went to their own DM, with how many questions it showed and how many it left out because the person could not read the room",
-    notExercised: "S-COVER and S-COVER-teams wait for this row after `/oe cover off` (the schedule runs every 5 minutes); S-COVER-teams also gates `leftOut` 0, the live Teams roster read. Both are NON_LAUNCH until a board runs them live. `test:cover` drives the tick offline.",
+    notExercised: "S-COVER and S-COVER-teams wait for this row after `/oe cover off` (the schedule runs every 10 minutes); S-COVER-teams also gates `leftOut` 0, the live Teams roster read. Both are NON_LAUNCH until a board runs them live. `test:cover` drives the tick offline.",
   },
   {
     action: "cover.recap_refused",

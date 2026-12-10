@@ -225,7 +225,9 @@ export async function retrieveComment(commentId: string, opts: NotionCallOpts): 
     method: "GET",
     headers: notionHeaders(opts),
   }, opts);
-  if (!res.ok) throw new Error(`retrieveComment ${commentId} failed: ${res.status} ${await safeText(res)}`);
+  if (!res.ok) {
+    throw Object.assign(new Error(`retrieveComment ${commentId} failed: ${res.status} ${await safeText(res)}`), { status: res.status });
+  }
   return (await res.json()) as NotionComment;
 }
 

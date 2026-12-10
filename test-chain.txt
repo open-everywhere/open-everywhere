@@ -242,5 +242,6 @@ test:surface-operator-secrets
 lint:eve-telemetry
 lint:eve-event-names
 lint:eve-auth-paths
+lint:schedule-cadence
 test:fork-host-keepalive
 measure:sensitive-data

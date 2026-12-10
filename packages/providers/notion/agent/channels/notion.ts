@@ -71,9 +71,9 @@ import {
   notionIngressDrainAvailable,
   NOTION_INGRESS_DRAIN_PATH,
   postNotionIngressDrain,
+  notionIngressDisposition,
   settleNotionIngressDrain,
   type AcceptedNotionIngressDrain,
-  type NotionIngressDisposition,
 } from "./notion-ingress-drain.js";
 import {
   createNotionWebhookTiming,
@@ -363,23 +363,6 @@ async function deliverNotionAnswer(input: {
   return true;
 }
 
-function notionIngressDisposition(outcome: NotionDeliveryOutcome, eventPlaneRefused: boolean): NotionIngressDisposition {
-  if (outcome.action === "no-api-key" || outcome.action === "error") return "retry";
-  if (
-    eventPlaneRefused ||
-    outcome.action === "ambient-disabled" ||
-    outcome.action === "skipped-self" ||
-    outcome.action === "skipped-bot" ||
-    outcome.action === "dropped" ||
-    outcome.action === "unresolved-page" ||
-    outcome.action === "stood-down" ||
-    outcome.action === "scope-refused"
-  ) {
-    return "discard";
-  }
-  return "complete";
-}
-
 const notionWebhookRouteHandler = timedNotionWebhookRoute(
   async (req, { from, waitUntil, to, attachSession }, timing, finishTiming) => {
       const send = notionSendFrom(from);
@@ -654,7 +637,7 @@ const notionWebhookRouteHandler = timedNotionWebhookRoute(
       }
 
       if (acceptedIngress) {
-        await settleNotionIngressDrain(acceptedIngress, notionIngressDisposition(outcome, eventPlaneRefused), {
+        await settleNotionIngressDrain(acceptedIngress, notionIngressDisposition(outcome, eventPlaneRefused, acceptedIngress.claim.receivedAt, new Date()), {
           org: deploymentOrg(),
           store: getOperationalStore(),
         });

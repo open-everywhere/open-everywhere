@@ -8,11 +8,16 @@ import {
   NOTION_COMMENT_DISPATCH_SOURCE,
   NOTION_INGRESS_DRAIN_PATH,
   NOTION_INGRESS_DRAIN_SIGNATURE_HEADER,
+  NOTION_INGRESS_MAX_AGE_MS,
+  notionCommentGoneIsFinal,
+  notionIngressDisposition,
+  notionIngressExpired,
   recoverNotionIngress,
   settleNotionIngressDrain,
   signNotionIngressDrainBody,
 } from "../agent/channels/notion-ingress-drain.js";
 import { NOTION_INGRESS_SOURCE } from "../agent/channels/notion-ingress.js";
+import type { NotionDeliveryOutcome } from "../agent/channels/notion-webhook.js";
 
 let passed = 0;
 function ok(value: unknown, label: string): void {
@@ -146,6 +151,40 @@ function signedRequest(body: string, signature = signNotionIngressDrainBody(SECR
 }
 
 {
+  eq(notionIngressExpired(NOW.toISOString(), new Date(NOW.getTime() + NOTION_INGRESS_MAX_AGE_MS)), false, "a delivery exactly at the age limit is not expired");
+  eq(notionIngressExpired(NOW.toISOString(), new Date(NOW.getTime() + NOTION_INGRESS_MAX_AGE_MS + 1)), true, "a delivery past the age limit is expired");
+  eq(notionIngressExpired("not a date", NOW), false, "an unreadable receivedAt never discards");
+{
+  const outcome = (action: NotionDeliveryOutcome["action"]): NotionDeliveryOutcome => ({ status: 200, body: "ok", action, verified: true });
+  const at = (ms: number) => new Date(NOW.getTime() + ms);
+  const received = NOW.toISOString();
+  eq(notionCommentGoneIsFinal(received, at(60_000)), false, "a comment Notion answers 404 for a minute after it arrived is not yet final");
+  eq(notionCommentGoneIsFinal(received, at(5 * 60_000 + 1_000)), true, "a 404 one retry interval after it arrived is final");
+  eq(notionCommentGoneIsFinal("not a date", NOW), true, "a 404 with an unreadable receivedAt is final, so it cannot retry forever");
+  eq(notionIngressDisposition(outcome("comment-not-found"), false, received, at(60_000)), "retry", "a fresh 404 retries once, in case Notion's read lags its webhook");
+  eq(notionIngressDisposition(outcome("comment-not-found"), false, received, at(11 * 60_000)), "discard", "a 404 on the retry discards the delivery");
+  eq(notionIngressDisposition(outcome("error"), false, received, at(11 * 60_000)), "retry", "any other comment-read failure still retries (negative control)");
+  eq(notionIngressDisposition(outcome("scope-refused"), false, received, NOW), "discard", "a scope refusal still discards");
+  eq(notionIngressDisposition(outcome("dispatched"), true, received, NOW), "discard", "an event-plane refusal still discards");
+  eq(notionIngressDisposition(outcome("dispatched"), false, received, NOW), "complete", "a dispatched comment completes");
+}
+  for (const [label, ageMs, discarded] of [
+    ["an hour old", 60 * 60_000, false],
+    ["a day and a minute old", NOTION_INGRESS_MAX_AGE_MS + 60_000, true],
+  ] as const) {
+    const { store, calls } = storeHarness();
+    const body = JSON.stringify({ authorityId: "integration-a", deliveryId: "evt-1", issuedAt: NOW.getTime() });
+    const admitted = await acceptNotionIngressDrainRequest(signedRequest(body), {
+      org: "org-a", store, secret: SECRET, now: () => NOW, claimId: () => "claim-aged",
+    });
+    assert.ok("accepted" in admitted);
+    await settleNotionIngressDrain(admitted.accepted, "retry", { org: "org-a", store, now: () => new Date(NOW.getTime() + ageMs) });
+    eq(calls.discards.length, discarded ? 1 : 0, `retry of a delivery ${label}: discarded only past the age limit`);
+    eq(calls.releases.length, discarded ? 0 : 1, `retry of a delivery ${label}: released for a later tick only inside the age limit`);
+  }
+}
+
+{
   const due = [{ ...primaryKey, receivedAt: NOW.toISOString(), availableAt: NOW.toISOString() }];
   const { store } = storeHarness({ due });
   const requests: Array<{ url: string; body: string; signature: string | null }> = [];
@@ -179,7 +218,7 @@ function signedRequest(body: string, signature = signNotionIngressDrainBody(SECR
     { source: NOTION_COMMENT_DISPATCH_SOURCE, authorityId: NOTION_COMMENT_DISPATCH_AUTHORITY, deliveryId: "comment-1" },
     "comment guard is org-global and comment-keyed across subscriptions",
   );
-  ok(new Date(calls.completes[0]!.retainUntil).getTime() - NOW.getTime() === 10 * 60_000, "comment dispatch tombstone keeps the existing ten-minute dedupe horizon");
+  ok(new Date(calls.completes[0]!.retainUntil).getTime() - NOW.getTime() === 30 * 60_000, "comment dispatch tombstone outlasts a retry that waits for the next ten-minute tick");
   const duplicate = createNotionCommentDispatchGuard({ org: "org-a", store, now: () => NOW, claimId: () => "secondary-2" });
   ok(!(await duplicate.claim("comment-1")), "active/completed comment guard refuses a duplicate wake");
   const otherComment = createNotionCommentDispatchGuard({ org: "org-a", store: storeHarness().store, now: () => NOW, claimId: () => "secondary-3" });

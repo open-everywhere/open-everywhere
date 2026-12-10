@@ -65,8 +65,7 @@ on every tick, 24/7, whether or not any routine is actually due — see
 [Proactivity & routines → How firing works](../capabilities/proactivity-and-routines.md#how-firing-works)
 for the full mechanics. It ticks every `DISPATCH_TICK_MINUTES` (10 — a source constant in
 `packages/core/agent/routines/schedule.ts`, not an env var, so changing it means a fork and
-rebuild), deliberately not every minute: the in-code comment on `dispatch.ts`'s
-`defineSchedule` call records a 2026-07-07 incident where a 1-minute tick held Neon's compute
+rebuild), deliberately not every minute: on 2026-07-07 a 1-minute tick held Neon's compute
 endpoint awake ~84% of the time and the bill became pure compute.
 
 Even at 10 minutes, against Neon's default 5-minute autosuspend, the ticks alone hold the
@@ -78,12 +77,20 @@ with real business-hours usage on top of it lands more like **$25–40/month** �
 range as a fixed-price small managed Postgres, not free. Under the defaults, the database can
 never sleep longer than ~5 minutes at a stretch.
 
+The other schedules keep to the same floor. Every schedule fires on a minute of the dispatcher's
+ten-minute grid (`*/10`, `*/30` or a fixed `0`), so its read lands in a window the dispatcher
+already holds open. One schedule that reads the store every minute or every five minutes holds the
+endpoint awake around the clock on its own. One that fires off the grid (`*/15` fires at :15 and
+:45) opens extra wake windows. `lint:schedule-cadence` refuses both, and it checks that every
+schedule is in the `OE_SCHEDULES` census of `scripts/eve-auth-paths-lint.ts`.
+
 Two knobs, if that floor matters to you:
 
 - **Raise `DISPATCH_TICK_MINUTES`.** The only cost is routine lateness (a routine fires that
   much later than its due instant at worst — correctness is unaffected, tick cadence never
   causes a double-fire or a skip; see the routines doc above). This is a source change, not a
-  runtime setting.
+  runtime setting. Raise the other `*/10` schedules with it: `lint:schedule-cadence` names each
+  schedule that is then off the new grid or more frequent than the tick.
 - **A plan with a shorter (or configurable) autosuspend timeout.** Neon's paid tiers let you
   set the suspend timeout per branch — check your current plan's limits rather than assuming
   the 5-minute default applies.

@@ -5,7 +5,7 @@ import { sweepNativeWatches } from "../meetings/native-recap.js";
 import { sweepExpiredMeetingRows } from "../meetings/store.js";
 
 export default defineSchedule({
-  cron: "*/15 * * * *",
+  cron: "*/10 * * * *",
   async run() {
     const expired = await sweepExpiredMeetingRows(deploymentOrg());
     if (expired > 0) console.log(`[open-everywhere:meeting-sweep] deleted ${expired} expired meeting row(s)`);

@@ -85,6 +85,7 @@ export interface NotionDeliveryOutcome {
     | "stood-down"
     | "scope-refused"
     | "duplicate-delivery"
+    | "comment-not-found"
     | "error";
   readonly detail?: string;
   readonly verified: boolean;
@@ -201,6 +202,9 @@ async function deliver(
       ? await deps.timing.measure("botTriggerPage", () => retrieveComment(commentId, ingressCallOpts(cred, deps)))
       : await retrieveComment(commentId, ingressCallOpts(cred, deps));
   } catch (err) {
+    if ((err as { readonly status?: unknown }).status === 404) {
+      return { status: 200, body: "ok", action: "comment-not-found", detail: `retrieveComment: ${String(err)}`, signed, credentialId };
+    }
     return { status: 200, body: "ok", action: "error", detail: `retrieveComment: ${String(err)}`, signed, credentialId };
   }
 

@@ -81,7 +81,7 @@ Where cover applies, and where it does not:
 ## The recap
 
 Cover ends in two ways: the person's `/oe cover off`, or the end date passing. The `cover-recap` schedule
-runs every 5 minutes. It ends each cover whose end date passed, then sends each due recap to the person's
+runs every 10 minutes. It ends each cover whose end date passed, then sends each due recap to the person's
 own 1:1 DM. The DM seat writes the message. Each line says who asked, in which channel, the question, and
 what the agent answered (or that it did not answer).
 

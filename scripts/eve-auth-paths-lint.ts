@@ -117,7 +117,7 @@ export const OE_SCHEDULES: Readonly<Record<string, ScheduleRow>> = {
   },
   "packages/core/agent/schedules/tidy.ts": { sends: false, does: "tidies memory silos" },
   "packages/core/agent/schedules/upgrade-offer.ts": { sends: false, does: "offers a newer core release once in the admin channel" },
-  "packages/providers/notion/agent/schedules/notion-ingress.ts": { sends: false, does: "polls Notion for ingress" },
+  "packages/providers/notion/agent/schedules/notion-ingress.ts": { sends: false, does: "retries the durable Notion deliveries that are due" },
 };
 
 const SCHEDULE_SOURCES: ReadonlySet<string> = new Set(["eve/schedules", "eve"]);

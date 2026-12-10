@@ -170,10 +170,13 @@ interface Seen {
 }
 type CommentParent = { readonly type?: string; readonly page_id?: string; readonly block_id?: string };
 
-function recordingFetch(seen: Seen[], parent?: CommentParent, blockParents?: Readonly<Record<string, CommentParent>>): FetchLike {
+function recordingFetch(seen: Seen[], parent?: CommentParent, blockParents?: Readonly<Record<string, CommentParent>>, commentStatus?: number): FetchLike {
   return async (url, init) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     seen.push({ url, auth: headers.authorization });
+    if (url.includes("/v1/comments/") && commentStatus !== undefined) {
+      return new Response(JSON.stringify({ object: "error", status: commentStatus, code: "object_not_found" }), { status: commentStatus });
+    }
     if (url.includes("/v1/comments/")) {
       return new Response(
         JSON.stringify({
@@ -213,7 +216,7 @@ interface DeliverResult {
 async function deliverFor(
   page: string,
   secret: string | null,
-  shape?: { readonly parent?: CommentParent; readonly blockParents?: Readonly<Record<string, CommentParent>> },
+  shape?: { readonly parent?: CommentParent; readonly blockParents?: Readonly<Record<string, CommentParent>>; readonly commentStatus?: number },
 ): Promise<DeliverResult> {
   const seen: Seen[] = [];
   const asked: string[] = [];
@@ -240,7 +243,7 @@ async function deliverFor(
       asked.push(key);
       return true;
     },
-    fetch: recordingFetch(seen, parent, shape?.blockParents),
+    fetch: recordingFetch(seen, parent, shape?.blockParents, shape?.commentStatus),
     engagement: FIRST_SIGHTING,
     attachSession: () => ({ cancel: async () => { throw new SessionNotActiveError(); } }),
     dispatch: async (d) => {
@@ -261,6 +264,13 @@ async function deliverFor(
     ...(surfaceKey ? { surfaceKey } : {}),
     ...(dispatchedPage ? { dispatchedPage } : {}),
   };
+}
+
+{
+  const gone = await deliverFor(PAGE_PAY, PAY_SECRET, { commentStatus: 404 });
+  ok(gone.action === "comment-not-found" && gone.dispatched === undefined, "a comment Notion answers 404 for is comment-not-found, with no dispatch");
+  const refused = await deliverFor(PAGE_PAY, PAY_SECRET, { commentStatus: 403 });
+  ok(refused.action === "error" && refused.dispatched === undefined, "any other comment-read failure stays a retryable error (negative control)");
 }
 
 {

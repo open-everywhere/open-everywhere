@@ -173,7 +173,7 @@ Consequence: unvouched, the agent still judges and replies, but **without a shar
 
 A verified delivery is acknowledged `200` only after its projected, content-minimal event has been
 committed to the operational store. Processing starts immediately, while the mounted
-`notion-ingress` schedule retries due work every minute after a process exit or failed self-call.
+`notion-ingress` schedule retries due work every ten minutes after a process exit or failed self-call.
 Production therefore needs a **persistent operational store**, `OE_CREDENTIAL_ENCRYPTION_KEY`, and
 a resolvable deployment URL (`OE_PUBLIC_BASE_URL`, or Vercel's injected deployment URL). The
 internal drain's HMAC key is minted into the existing credential vault; do not create or distribute
@@ -187,11 +187,17 @@ the operational store is persistent and reachable, the self-call URL resolves to
 and the cron-registration check passes. Then resume the existing subscription; do not recreate it
 or rotate its signing secret merely to resume delivery.
 
-Delivery is **at least once**. Pending payloads have no time-based expiry, so an extended outage
-does not silently delete accepted work. Completion erases the payload and retains only a dedupe
-tombstone for 24 hours. A crash after Eve accepted a comment but before completion can produce a
-duplicate turn after the five-minute lease expires; the comment-level guard suppresses ordinary
-redelivery for ten minutes. A refusal before dispatch removes the pending row, so a later vendor
+Delivery is **at least once**. A pending payload has no time-based expiry while it waits, so an extended
+outage does not silently delete accepted work: each delivery still gets its attempt. Two limits end a
+retry loop. A retried delivery that still fails a day after it arrived is discarded. A comment that
+Notion answers 404 for is discarded too (deleted, or no longer shared with the integration), but only
+on the retry: the first 404 retries once, in case Notion's read lags its webhook. Both limits apply to
+an attempt that ends in a retry. An attempt that never ends (the function times out or the process
+dies) keeps its lease until it expires, and the recovery schedule then claims it again with no age
+limit. Completion erases the payload and retains only a dedupe tombstone for 24 hours. A crash after
+Eve accepted a comment but before completion can produce a duplicate turn after the five-minute lease
+expires. The comment-level guard suppresses ordinary redelivery for thirty minutes, which outlasts a
+retry that waits for the next ten-minute tick. A refusal before dispatch removes the pending row, so a later vendor
 redelivery can be reconsidered after configuration or credentials are repaired.
 
 ## Step 3 — Configure the environment
@@ -401,7 +407,7 @@ under its own integration, which is what keeps both working.
 - **Shared page memory needs a workspace vouch.** Unvouched (the default), the agent judges + replies but has no shared page-memory silo — see [the page-memory section](#shared-page-memory-needs-a-workspace-vouch). Set `identity.blanketTrust: "internal"` (or vouch the workspace) to unlock it.
 - **Self-reply loop guard (hardened), in two halves.** The agent reads its *own* replies (each reply fires a fresh `comment.created`), so both halves have to hold.
   - *Whose words.* It drops **its own** replies by comparing `created_by.id` against the bot user id of **every configured integration**, not only the one that verified the delivery — so two integrations that can both see one page do not answer each other. It **fails closed on every unreadable identity**: the verifying integration's own id unresolved, a comment with no `created_by.id`, and — on an author Notion does not mark `person` — a *sibling* integration's id unresolved. An unreadable identity drops the comment rather than risk looping on its own replies. If nothing ever dispatches, confirm the value stored under `db:notion:channel-key` is valid (so `GET /v1/users/me` can resolve the bot id) or set the `notion.botUserId` setting — **and check every other integration's stored key too**, because a sibling whose key works but whose `GET /v1/users/me` fails silences the whole deployment until it resolves. A sibling **this deployment holds no usable key for** cannot post from here, so it is skipped rather than fenced against — the residual being a token you deleted here that another environment still holds, whose replies then read as a person's. 🔴 **A FOREIGN bot — one that is not ours — is still dropped only when Notion supplies `created_by.type`, which it usually omits on a comment.** That limit is unchanged.
-  - *How many times.* **One comment id normally wakes one turn**, with a durable ten-minute dispatch guard shared across instances. The webhook is acknowledged only after durable acceptance, and pending work is retried by the minute recovery schedule. The contract is at least once: a crash after Eve accepts the turn but before the guard and inbox completion are recorded may cause a duplicate after the five-minute lease expires. This prefers a possible duplicate over silently stranding an accepted comment.
+  - *How many times.* **One comment id normally wakes one turn**, with a durable thirty-minute dispatch guard shared across instances. The webhook is acknowledged only after durable acceptance, and pending work is retried by the ten-minute recovery schedule. The contract is at least once: a crash after Eve accepts the turn but before the guard and inbox completion are recorded may cause a duplicate after the five-minute lease expires. This prefers a possible duplicate over silently stranding an accepted comment.
 - **Identity-linking a Notion account needs the workspace vouched.** Notion has no @mention for an integration, so you claim a link code by **name-dropping** the agent — a comment whose content is `<your agent's name> link ABC12345` (`oe link ABC12345` on a deployment that configures no name). That is recognised only on an **addressed** (name-drop) comment, and — like shared page memory — only completes when the commenting account resolves **internal**: vouch the workspace (or set `identity.blanketTrust: "internal"`). Unvouched, the claim is refused (the author reads `external`), the same fail-closed posture that gates shared memory. The names come from the `identity.name` setting (the canonical name the agent introduces itself by), the `identity.shortName` setting, and the integration's own resolved display name. The brand tokens `oe` / `open everywhere` apply only on a deployment that configures no name.
 - **Silence is a first-class outcome.** Most comments correctly get no reply. Every silent turn is a `notion.no_reply` audit row — the surface is working, not broken. The engagement bar ships deliberately silence-biased; tune it by watching the live `no_reply` rate (no code change). A **different** quiet outcome is a `turn.supervisor_prose_dropped` row on the notion partition: the agent wrote an answer as its turn's closing text and never called `reply`, so nothing was posted. The `reply` tool is the only way words reach a discussion — closing text is never a delivery channel. That row is a defect signal, not a tuning signal — read the session transcript it names.
 - **Signing-secret verification is fail-closed.** Every real delivery is HMAC-verified against `NOTION_WEBHOOK_SECRET` (the stored secret, else the env var of that name). Unset or wrong → deliveries are rejected (401) and the agent stays silent. With several integrations configured, OE tries each one's secret and the one that verifies identifies the sender; a delivery no configured integration can verify is rejected. Running locally? Expose your instance with a tunnel and use that HTTPS URL.

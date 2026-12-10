@@ -2,7 +2,7 @@ import { defineSchedule } from "eve/schedules";
 import { runAuditExport } from "../audit/siem-export.js";
 
 export default defineSchedule({
-  cron: "*/5 * * * *",
+  cron: "*/10 * * * *",
   async run() {
     const outcomes = await runAuditExport();
     for (const o of outcomes) {

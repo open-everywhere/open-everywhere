@@ -4,7 +4,7 @@ import { deploymentOrg, getOperationalStore } from "@open-everywhere/core/agent/
 import { recoverNotionIngress } from "../channels/notion-ingress-drain.js";
 
 export default defineSchedule({
-  cron: "* * * * *",
+  cron: "*/10 * * * *",
   async run() {
     const result = await recoverNotionIngress(deploymentOrg(), getOperationalStore());
     if (result.due > 0) {

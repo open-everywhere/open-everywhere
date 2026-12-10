@@ -7700,7 +7700,7 @@ export const SCENARIOS: readonly Scenario[] = [
     requires: ["slack", "synthetic", "syntheticDm", "slackUser2"],
     surface: "slack",
     suite: "core",
-    timeoutMs: 900_000,
+    timeoutMs: 1_500_000,
     judged: false,
     run: async (ctx) => {
       const read = ctx.auditRead;
@@ -7755,7 +7755,7 @@ export const SCENARIOS: readonly Scenario[] = [
         turnedOff = off.status === 200 && offText.startsWith("Cover is off.");
         const recapRow = await pollOptional(
           async () => (await read({ sinceIso: offAt, actions: ["cover.recap", "cover.recap_refused"], limit: 50 })).find(ownRow),
-          { timeoutMs: 660_000, initialDelayMs: 15_000, maxDelayMs: 30_000, what: "S-COVER: the recap row (the cover-recap schedule runs every 5 minutes)" },
+          { timeoutMs: 1_260_000, initialDelayMs: 15_000, maxDelayMs: 30_000, what: "S-COVER: the recap row (the cover-recap schedule runs every 10 minutes)" },
         );
         ctx.gate(recapRow?.action === "cover.recap" && Number(recapRow.detail?.["questions"]) >= 1, `S-COVER: a cover.recap row shows at least one question (got ${recapRow?.action ?? "no row"})`);
       } finally {
@@ -7770,7 +7770,7 @@ export const SCENARIOS: readonly Scenario[] = [
     requires: ["teams", "teamsSecondary"],
     surface: "teams",
     suite: "core",
-    timeoutMs: 1_980_000,
+    timeoutMs: 2_580_000,
     judged: false,
     run: async (ctx) => {
       const read = ctx.auditRead;
@@ -7838,7 +7838,7 @@ export const SCENARIOS: readonly Scenario[] = [
         ctx.gate(turnedOff, `S-COVER-teams: \`oe cover off\` turns cover off — answer head: "${off.answer.text.slice(0, 160)}"`);
         const recapRow = await pollOptional(
           async () => (await read({ sinceIso: offAt, platform: "teams", actions: ["cover.recap", "cover.recap_refused"], limit: 50 })).find(ownRow),
-          { timeoutMs: 660_000, initialDelayMs: 15_000, maxDelayMs: 30_000, what: "S-COVER-teams: the recap row (the cover-recap schedule runs every 5 minutes)" },
+          { timeoutMs: 1_260_000, initialDelayMs: 15_000, maxDelayMs: 30_000, what: "S-COVER-teams: the recap row (the cover-recap schedule runs every 10 minutes)" },
         );
         ctx.gate(recapRow?.action === "cover.recap", `S-COVER-teams: a cover.recap row lands for the driver (got ${recapRow?.action ?? "no row"}${recapRow?.detail?.["reason"] ? `, reason ${String(recapRow.detail["reason"])}` : ""})`);
         ctx.gate(

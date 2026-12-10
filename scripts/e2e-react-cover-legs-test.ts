@@ -159,7 +159,7 @@ async function driveCover(fake: CoverFake): Promise<{ outcome: Outcome; dms: str
       }
       if (text === "oe cover off") {
         rows.push(tm("cover.set", { on: false, via: "command" }));
-        chat.push({ text: "Cover is off. I'll send you a recap of the 1 question I covered in your DM within a few minutes.", bot: true, createdDateTime: at() });
+        chat.push({ text: "Cover is off. I'll send you a recap of the 1 question I covered in your DM in about 10 minutes.", bot: true, createdDateTime: at() });
         rows.push(tm("cover.recap", fake.recap ?? { questions: 1, leftOut: 0, sent: true }));
         if (!fake.noRecapMessage) chat.push({ text: "While you were away, one person asked about the e2e cover check.", bot: true, createdDateTime: at() });
       }

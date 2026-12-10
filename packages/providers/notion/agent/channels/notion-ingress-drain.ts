@@ -12,6 +12,7 @@ import {
 } from "@open-everywhere/core/agent/adapter-api.js";
 
 import { decodeNotionIngressPayload, NOTION_INGRESS_SOURCE, type NotionIngressKey } from "./notion-ingress.js";
+import type { NotionDeliveryOutcome } from "./notion-webhook.js";
 
 export const NOTION_INGRESS_DRAIN_PATH = "/eve/v1/notion/drain";
 export const NOTION_INGRESS_DRAIN_SIGNATURE_HEADER = "x-oe-notion-drain-signature";
@@ -21,10 +22,58 @@ export const NOTION_COMMENT_DISPATCH_AUTHORITY = "notion";
 const NOTION_INGRESS_LEASE_MS = 5 * 60_000;
 const NOTION_INGRESS_RETRY_MS = NOTION_INGRESS_LEASE_MS + 1_000;
 const NOTION_INGRESS_TOMBSTONE_MS = 24 * 60 * 60_000;
-const NOTION_COMMENT_DISPATCH_TOMBSTONE_MS = 10 * 60_000;
+const NOTION_COMMENT_DISPATCH_TOMBSTONE_MS = 30 * 60_000;
 const NOTION_INGRESS_DRAIN_MAX_BODY_BYTES = 16 * 1024;
 const NOTION_INGRESS_DRAIN_MAX_SKEW_MS = 5 * 60_000;
 const NOTION_INGRESS_DRAIN_BATCH = 25;
+
+export const NOTION_INGRESS_MAX_AGE_MS = 24 * 60 * 60_000;
+
+export function notionIngressExpired(receivedAt: string, now: Date): boolean {
+  const received = Date.parse(receivedAt);
+  return Number.isFinite(received) && now.getTime() - received > NOTION_INGRESS_MAX_AGE_MS;
+}
+
+export function notionCommentGoneIsFinal(receivedAt: string, now: Date): boolean {
+  const received = Date.parse(receivedAt);
+  return !Number.isFinite(received) || now.getTime() - received >= NOTION_INGRESS_RETRY_MS;
+}
+
+export function notionIngressDisposition(
+  outcome: NotionDeliveryOutcome,
+  eventPlaneRefused: boolean,
+  receivedAt: string,
+  now: Date,
+): NotionIngressDisposition {
+  if (outcome.action === "no-api-key" || outcome.action === "error") return "retry";
+  if (outcome.action === "comment-not-found") return notionCommentGoneIsFinal(receivedAt, now) ? "discard" : "retry";
+  if (
+    eventPlaneRefused ||
+    outcome.action === "ambient-disabled" ||
+    outcome.action === "skipped-self" ||
+    outcome.action === "skipped-bot" ||
+    outcome.action === "dropped" ||
+    outcome.action === "unresolved-page" ||
+    outcome.action === "stood-down" ||
+    outcome.action === "scope-refused"
+  ) {
+    return "discard";
+  }
+  return "complete";
+}
+async function retryOrExpire(
+  deps: Pick<AcceptNotionIngressDrainDeps, "org" | "store">,
+  key: NotionIngressDrainKey,
+  claim: ClaimedIngressDelivery,
+  now: Date,
+): Promise<void> {
+  if (notionIngressExpired(claim.receivedAt, now)) {
+    console.warn(`[open-everywhere:notion] ingress delivery ${key.deliveryId} still fails a day after it arrived: discarded`);
+    await deps.store.discardIngressDelivery(deps.org, key, claim.claimId);
+    return;
+  }
+  await deps.store.releaseIngressDelivery(deps.org, key, claim.claimId, new Date(now.getTime() + NOTION_INGRESS_RETRY_MS).toISOString());
+}
 
 interface DrainEnvelope {
   readonly authorityId: string;
@@ -121,12 +170,7 @@ export async function acceptNotionIngressDrainRequest(
   if (!claim) return { response: new Response("ok", { status: 200 }) };
   const payload = decodeNotionIngressPayload(claim.payloadJson);
   if (!payload) {
-    await deps.store.releaseIngressDelivery(
-      deps.org,
-      key,
-      claim.claimId,
-      new Date(now.getTime() + NOTION_INGRESS_RETRY_MS).toISOString(),
-    );
+    await retryOrExpire(deps, key, claim, now);
     return { response: new Response("stored payload invalid", { status: 500 }) };
   }
   return {
@@ -150,12 +194,7 @@ export async function settleNotionIngressDrain(
     return;
   }
   if (disposition === "retry") {
-    await deps.store.releaseIngressDelivery(
-      deps.org,
-      accepted.key,
-      accepted.claim.claimId,
-      new Date(now.getTime() + NOTION_INGRESS_RETRY_MS).toISOString(),
-    );
+    await retryOrExpire(deps, accepted.key, accepted.claim, now);
     return;
   }
   await deps.store.completeIngressDelivery(

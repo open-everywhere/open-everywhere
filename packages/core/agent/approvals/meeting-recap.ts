@@ -17,7 +17,7 @@ export function meetingRecapSummary(args: NativeRecapArgs): string[] {
     `Source: ${args.disclosure}`,
     "The transcript holds everything everyone said in the meeting. No bot joins, and nobody in the meeting is told.",
     "The transcript goes through this deployment's own AI Gateway to its utility model, which writes the recap.",
-    `OE stores no transcript: it reads it, writes the recap, and drops it. If the transcript is not ready, OE checks every 15 minutes for up to ${args.watchHours} hour(s).`,
+    `OE stores no transcript: it reads it, writes the recap, and drops it. If the transcript is not ready, OE checks every 10 minutes for up to ${args.watchHours} hour(s).`,
     ...(args.reason ? [`Reason: ${inlineForReview(args.reason)}`] : []),
     `Requested by ${requesterWords(args.requestedBy, args.scopeKey)}`,
   ];

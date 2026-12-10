@@ -280,7 +280,7 @@ box with `docker run`, though the sessions stay on just-bash.
 | The watch page | `packages/core/agent/personal-browser/viewer.ts`, `packages/core/agent/channels/personal-browser.ts` |
 | The tools and the cards | `packages/core/agent/tools/my_browser.ts`, `my_browser_handoff.ts`, `packages/core/agent/approvals/personal-browser.ts` |
 | Teach by demonstration | `packages/core/agent/personal-browser/teach.ts`, `deploy/personal-browser/teach.mjs` |
-| The sweep schedule | `packages/core/agent/schedules/personal-browser-sweep.ts` (every 5 minutes) |
+| The sweep schedule | `packages/core/agent/schedules/personal-browser-sweep.ts` (every 10 minutes) |
 | The box backends | `packages/adapters/agent/sandbox/long-lived-box.ts` |
 
 Tests: `npm run test:personal-browser`, `test:personal-browser-teach` and `test:personal-browser-judge` (core),

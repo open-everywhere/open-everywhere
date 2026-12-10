@@ -52,7 +52,7 @@ keeps its own cursor and its own failures.
 
 ## Delivery
 
-The `audit-export` schedule runs every five minutes. For each target and each org, it reads the rows
+The `audit-export` schedule runs every ten minutes. For each target and each org, it reads the rows
 after the target's cursor, oldest first, in pages of 200, and POSTs each page.
 
 - **At least once.** The cursor moves only after the receiver answers 2xx. Any other answer, a timeout
@@ -64,8 +64,8 @@ after the target's cursor, oldest first, in pages of 200, and POSTs each page.
   concurrent appends can commit out of `seq` order; the window lets every lower `seq` commit before
   the cursor passes it. The remaining risk is an append whose commit lags its own insert by more than
   30 seconds.
-- **Lag.** With the five-minute tick and the 30-second window, a row reaches the SIEM about five and a
-  half minutes after it is written in the steady state. A backlog drains at up to 2,000 rows per
+- **Lag.** With the ten-minute tick and the 30-second window, a row reaches the SIEM at most about ten
+  and a half minutes after it is written in the steady state. A backlog drains at up to 2,000 rows per
   target and org per run.
 - **Failure is visible, not fatal.** A failed POST logs one `[open-everywhere:audit-export]` line with
   the target, the org and the HTTP status. The line never carries a response body or the token
@@ -171,7 +171,7 @@ accident or a careless edit, not against a determined one:
    ```
 
 3. Store the token the collector expects: `oe secret set OTEL_AUDIT_TOKEN`.
-4. Deploy. Within about five minutes the collector logs one record per audit row, each with
+4. Deploy. Within about ten minutes the collector logs one record per audit row, each with
    `oe.audit.seq` and `oe.audit.sha` attributes. The deployment logs a
    `[open-everywhere:audit-export] target "otel" org "<org>": sent <n>, cursor <seq>` line for each run
    that sends rows.

@@ -20,7 +20,7 @@ Two properties had to hold before a deployment could turn meetings on. Both hold
 - **Meeting data expires per row (OPE-2461).** OE keeps meeting state (the record with its callback key, the
   transcript chunks, the open-meeting index, the single-use claims, the native-recap watches, and on Discord the
   voice credentials and the one-meeting-per-server claim) in its own operational-store table, `meeting_data`. Each row carries its own expiry time. A read never returns a row
-  after that time, a write deletes only rows already past their own expiry, and the 15-minute meeting sweep
+  after that time, a write deletes only rows already past their own expiry, and the 10-minute meeting sweep
   deletes the expired rows from the disk. No other feature's write can delete a live meeting row.
 - **A later turn reads the recap inside the untrusted fence.** The recap is the bot's own post, written by a
   model from an untrusted transcript, so every later wake and read fences it (OPE-2721 removed the old
@@ -59,7 +59,7 @@ Two properties had to hold before a deployment could turn meetings on. Both hold
    `leaveWhenAloneMinutes`, or three minutes before the cap. It sends `ended`, and OE stops the box,
    writes the meeting hours to the spend ledger, writes the recap, and posts it into the thread that
    asked. The box itself stops at the cap whatever the bot does.
-7. **The backstop.** A sweep every 15 minutes finishes any open meeting more than 10 minutes past its cap
+7. **The backstop.** A sweep every 10 minutes finishes any open meeting more than 10 minutes past its cap
    that never sent `ended` (the bot crashed, the backend killed it, the callback was lost): it stops the
    box if it is still running, bills the hours, and posts the recap of the minutes that arrived. It works
    from OE's own record of open meetings, so it also finds a meeting whose box is already gone. One org may
@@ -109,7 +109,7 @@ A bad policy fails the boot. Every field is validated in `packages/core/agent/me
 | `maxMinutes` | The hard cap on one meeting, at most 24 hours. |
 | `leaveWhenAloneMinutes` | The bot leaves after this many minutes alone. |
 | `retention.audioMinutes` | Must be `0`: OE never stores audio. It transcribes each chunk in memory and drops it, so any other value would promise an audio window that nothing keeps. Any other value is refused. |
-| `retention.transcriptDays` | How long OE keeps the transcript, 1 to 90 days. Each transcript row expires on its own: no read returns it after that, and the next meeting sweep (at most 15 minutes later) deletes it. The recap post in the thread is the chat platform's message and follows that platform's retention, not this one. |
+| `retention.transcriptDays` | How long OE keeps the transcript, 1 to 90 days. Each transcript row expires on its own: no read returns it after that, and the next meeting sweep (at most 10 minutes later) deletes it. The recap post in the thread is the chat platform's message and follows that platform's retention, not this one. |
 | `box` | The bot image, its vCPUs and its memory. |
 | `transcription` | The speech-to-text route. See below. |
 
@@ -390,7 +390,7 @@ The recap uses the deployment's `utility` model route.
 | Spend | One spend-ledger row and one `meeting` usage event per meeting, carrying the meeting hours. On Vercel the dollars are the box's memory GiB-hours at the Vercel Sandbox rate (a meeting the sweep finishes is billed up to its cap; see Hobby below). On docker the row carries the hours at $0, because a self-hosted container has no metered price. Transcription and the recap model call are not in this row. |
 | Hosts and retention | `agent/meetings/policy.ts`, typed config in Git. Every meeting row expires on its own (OPE-2461). |
 | Recall and halt | `meeting_leave` (this room's bots), and any covering HALT ends a meeting with no recap. |
-| Cap | Applied by the backend at box creation (the box stops at it) and by the bot (it leaves three minutes before). The 15-minute sweep finishes, bills and recaps any meeting that never sent `ended`. |
+| Cap | Applied by the backend at box creation (the box stops at it) and by the bot (it leaves three minutes before). The 10-minute sweep finishes, bills and recaps any meeting that never sent `ended`. |
 
 ## The two stacks
 
@@ -491,7 +491,7 @@ and the watch rows and the single-use claims are meeting rows with their own exp
    - **ready:** OE writes the recap and posts it into the thread that asked (`meeting.recap_posted`, with
      `source: "native"`);
    - **refused:** OE says in the thread why there is no recap (`meeting.recap_refused`, see below);
-   - **not ready yet:** OE keeps a **watch**. The 15-minute meeting sweep reads again until the transcript
+   - **not ready yet:** OE keeps a **watch**. The 10-minute meeting sweep reads again until the transcript
      is ready, the platform refuses, or `native.watchHours` runs out. Then it posts the recap or says why
      there is none.
 5. **Halt.** Under a HALT that covers the asking room, its domain, the person or the org, OE reads nothing
@@ -508,7 +508,7 @@ A person asks, and OE polls. Each platform also has a push road, and OE uses non
 | Zoom | The `recording.transcript_completed` webhook | It is reported unreliable, so a poll is needed beside it anyway. |
 
 Each push names a meeting, never a thread: OE would still need the person's ask to know where the recap
-goes and who wanted it. The poll adds at most 15 minutes after the platform finishes the transcript, and
+goes and who wanted it. The poll adds at most 10 minutes after the platform finishes the transcript, and
 it needs no vendor subscription, no public endpoint, and nothing an admin must renew. The platforms write
 their transcripts after the meeting ends, so no road gives a recap during the meeting.
 

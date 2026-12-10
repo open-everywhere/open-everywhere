@@ -3,7 +3,7 @@ import { deploymentOrg } from "../identity/binding.js";
 import { sweepPersonalBrowsers } from "../personal-browser/lifecycle.js";
 
 export default defineSchedule({
-  cron: "*/5 * * * *",
+  cron: "*/10 * * * *",
   async run() {
     const { closed, returned, stopped } = await sweepPersonalBrowsers(deploymentOrg());
     if (closed.length > 0) console.log(`[open-everywhere:personal-browser-sweep] closed ${closed.length} browser box(es): ${closed.join(", ")}`);
